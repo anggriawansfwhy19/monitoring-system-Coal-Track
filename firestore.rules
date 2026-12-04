@@ -1,0 +1,90 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function hasActiveEmployeeProfile() {
+      return signedIn()
+        && request.auth.token.npp is string
+        && exists(/databases/$(database)/documents/employees/$(request.auth.token.npp))
+        && get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.uid == request.auth.uid
+        && get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.isActive == true
+        && get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.activationStatus == 'active'
+        && get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.role == request.auth.token.role;
+    }
+
+    function isAdmin() {
+      return hasActiveEmployeeProfile()
+        && request.auth.token.role == 'ADMIN'
+        && request.auth.token.npp in ['B827994', 'B827995', 'B827996'];
+    }
+
+    function isSurveyor() {
+      return hasActiveEmployeeProfile()
+        && request.auth.token.role == 'SURVEYOR'
+        && !(request.auth.token.npp in ['B827994', 'B827995', 'B827996']);
+    }
+
+    match /employees/{npp} {
+      allow get: if hasActiveEmployeeProfile() && request.auth.token.npp == npp;
+      allow list, create, update, delete: if false;
+    }
+
+    match /shipments/{shipmentId} {
+      allow get, list: if isAdmin()
+        || (isSurveyor() && resource.data.createdByUid == request.auth.uid);
+      allow create: if isAdmin()
+        || (isSurveyor()
+          && request.resource.data.createdByUid == request.auth.uid
+          && request.resource.data.status == 'Initial Draft'
+          && request.resource.data.archivedAt == null);
+      allow update: if isAdmin()
+        || (isSurveyor()
+          && resource.data.createdByUid == request.auth.uid
+          && request.resource.data.createdByUid == request.auth.uid
+          && resource.data.archivedAt == null
+          && request.resource.data.archivedAt == null
+          && request.resource.data.status in [
+            'Initial Draft',
+            'Final Draft',
+            'Dokumen Diunggah',
+            'Sampling',
+            'Discharge Selesai',
+            'Menunggu BAST Kosong',
+            'Menunggu BAST TTD',
+            'Verifikasi Admin'
+          ]
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'fileNumber',
+            'gar',
+            'origin',
+            'tugboat',
+            'barge',
+            'initialDraftStart',
+            'initialDraftEnd',
+            'finalDraftStart',
+            'finalDraftEnd',
+            'finalDraftRangeStart',
+            'cargoLoadingPortKg',
+            'cargoDischargePortKg',
+            'cargoVarianceNote',
+            'commencedDischarge',
+            'completedDischarge',
+            'subLots',
+            'status',
+            'remarks',
+            'revisionNote',
+            'documents',
+            'timeline',
+            'updatedAt'
+          ]));
+      allow delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
