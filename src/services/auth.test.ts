@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadAuthorizedUser } from './auth';
+import { loadAuthorizedUser, signInWithEmail } from './auth';
 import type { User as FirebaseUser } from 'firebase/auth';
 
 const firebaseMocks = vi.hoisted(() => ({
@@ -70,6 +70,23 @@ describe('loadAuthorizedUser Admin provisioning', () => {
     expect(firebaseMocks.getDoc).not.toHaveBeenCalled();
   });
 
+  it('recognizes the configured Admin identity regardless of email casing or selected role tab', async () => {
+    const firebaseUser = {
+      uid: 'GsVQEw4WejTZlR4OJ31Uyl5qlE72',
+      email: 'Awannnnnnnnn19@GMAIL.com',
+    } as FirebaseUser;
+    firebaseMocks.signInWithEmailAndPassword.mockResolvedValue({ user: firebaseUser });
+
+    await expect(signInWithEmail('awannnnnnnnn19@gmail.com', 'password', 'SURVEYOR'))
+      .resolves.toEqual({
+        id: 'ADM002',
+        uid: firebaseUser.uid,
+        name: 'Anggriawan Sifa Wahyusesa',
+        role: 'admin',
+      });
+    expect(firebaseMocks.signOut).not.toHaveBeenCalled();
+  });
+
   it('does not provision an Admin profile for a different UID', async () => {
     firebaseMocks.getDoc.mockResolvedValue({ exists: () => false });
     const firebaseUser = {
@@ -78,7 +95,8 @@ describe('loadAuthorizedUser Admin provisioning', () => {
       getIdTokenResult: async () => ({ claims: {} }),
     } as FirebaseUser;
 
-    await expect(loadAuthorizedUser(firebaseUser)).rejects.toThrow('Akun tidak memiliki identitas atau role yang sah.');
+    await expect(loadAuthorizedUser(firebaseUser)).rejects.toThrow('Identitas Admin tidak cocok');
     expect(firebaseMocks.setDoc).not.toHaveBeenCalled();
+    expect(firebaseMocks.getDoc).not.toHaveBeenCalled();
   });
 });

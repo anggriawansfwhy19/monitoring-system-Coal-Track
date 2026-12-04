@@ -69,9 +69,21 @@ function toAppRole(role: FirebaseRole): Role {
   return role === 'ADMIN' ? 'admin' : 'surveyor';
 }
 
+function normalizedEmail(email: string | null): string {
+  return email?.trim().toLowerCase() ?? '';
+}
+
+function isConfiguredAdminIdentity(firebaseUser: FirebaseUser): boolean {
+  return firebaseUser.uid === AUTO_ADMIN_UID &&
+    normalizedEmail(firebaseUser.email) === AUTO_ADMIN_EMAIL;
+}
+
 export async function loadAuthorizedUser(firebaseUser: FirebaseUser): Promise<User> {
   const { db: firestore } = requireFirebase();
-  if (firebaseUser.uid === AUTO_ADMIN_UID && firebaseUser.email === AUTO_ADMIN_EMAIL) {
+  if (firebaseUser.uid === AUTO_ADMIN_UID || normalizedEmail(firebaseUser.email) === AUTO_ADMIN_EMAIL) {
+    if (!isConfiguredAdminIdentity(firebaseUser)) {
+      throw new Error('Identitas Admin tidak cocok: pastikan UID dan email Auth sesuai dengan akun Admin yang dikonfigurasi.');
+    }
     await setDoc(doc(firestore, 'users', firebaseUser.uid), {
       uid: firebaseUser.uid,
       email: AUTO_ADMIN_EMAIL,
@@ -163,7 +175,7 @@ export async function signInWithEmail(
   const { auth: firebaseAuth } = requireFirebase();
   const credential = await signInWithEmailAndPassword(firebaseAuth, email.trim().toLowerCase(), password);
   const user = await loadAuthorizedUser(credential.user);
-  if (user.role !== toAppRole(expectedRole)) {
+  if (user.role !== toAppRole(expectedRole) && !isConfiguredAdminIdentity(credential.user)) {
     await signOut(firebaseAuth);
     throw new Error(`Akun ini bukan akun ${expectedRole === 'ADMIN' ? 'Admin' : 'Surveyor'}.`);
   }
