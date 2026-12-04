@@ -1,6 +1,6 @@
 # Sistem Pelaporan dan Monitoring Shipment Coal
 
-Antarmuka untuk pelaporan dan monitoring shipment coal. Data awal berisi 387 baris dari workbook `Monitoring DP KAI 2026.xlsx` dan disimpan pada browser melalui localStorage. Data yang tidak ada di sumber tidak direka: status ditampilkan sebagai tidak tersedia, dan data impor hanya terlihat oleh Admin.
+Antarmuka untuk pelaporan dan monitoring shipment coal. Data awal berisi 387 baris dari workbook `Monitoring DP KAI 2026.xlsx`; Admin mengimpornya sekali ke Firestore saat login pertama. Data yang tidak ada di sumber tidak direka: status ditampilkan sebagai tidak tersedia, dan data impor hanya terlihat oleh Admin.
 
 ## Menjalankan aplikasi lokal
 
@@ -34,7 +34,7 @@ Gunakan email dan password Admin yang dibuat di Emulator UI untuk login. Pendaft
 
 1. Buat satu project Firebase, aktifkan **Authentication > Email/Password**, buat database Cloud Firestore, dan daftarkan aplikasi Web. Alur autentikasi dan profil aplikasi memakai Firebase Client SDK dan tidak memerlukan Cloud Functions atau paket Blaze.
 2. Salin `.firebaserc.example` menjadi `.firebaserc`, lalu isi project ID yang benar. Isi `.env` dari `.env.example` dengan Firebase Web config; `VITE_USE_FIREBASE_EMULATORS` harus `false` untuk project Firebase sebenarnya.
-3. Admin yang dibuat manual: buat user pada **Authentication**, salin UID-nya, lalu buat dokumen **`users/{UID}`** di Firestore dengan field `uid` (UID yang sama), `npp` (`ADM002` atau salah satu NPP Admin yang dicadangkan), `name`, `email` (harus sama persis dengan email Auth), `role` (`admin`, huruf kecil), dan `isActive` (`true`). Kode login memvalidasi keenam field ini; `employees`, `userDirectory`, `nppIndex`, dan `activationStatus` tidak diperlukan untuk format Admin manual tersebut. Aturan client tidak mengizinkan pengguna membuat atau mengubah role Admin; buat profil ini hanya melalui Firebase Console sebagai operator tepercaya.
+3. Admin utama tidak memerlukan dokumen profil manual: saat login berhasil dengan UID `GsVQEw4WejTZlR4OJ31Uyl5qlE72` dan email `awannnnnnnnn19@gmail.com`, frontend membuat atau memperbarui `users/{UID}` menggunakan `setDoc(..., { merge: true })` dengan profil Admin `ADM002`. Rules hanya mengizinkan identitas Auth yang sama menulis profil ini. Jika UID/email Admin berubah, perbarui identitas yang dikunci di `src/services/auth.ts` dan `firestore.rules` bersama-sama. Akun Admin lama berbasis custom claims tetap didukung melalui `employees/{NPP}`.
 4. Untuk Admin lama berbasis custom claims, dari folder `functions` siapkan Application Default Credentials (mis. `gcloud auth application-default login`), set `GOOGLE_CLOUD_PROJECT`, lalu jalankan `npm run bootstrap:admin -- <NPP> <email> "<nama>"` untuk salah satu NPP `B827994`, `B827995`, `B827996`, atau `ADM002`. Skrip tepercaya ini memberikan custom claim ADMIN dan membuat dokumen `employees/{NPP}` dengan `uid`, `npp`, `name`, `email`, `role: 'ADMIN'`, `isActive: true`, dan `activationStatus: 'active'`; ia menggunakan Admin SDK, bukan Cloud Functions. Batasi kredensial Google Cloud administrator pada mesin/operator tepercaya; jangan simpan service-account JSON di frontend atau repository.
 5. Dari root project jalankan `firebase deploy --only firestore:rules` (Firebase CLI harus tersedia), lalu `npm run dev`. Admin dapat melihat direktori Surveyor dan mengatur status akses melalui **Manajemen Pengguna**. Pendaftaran umum hanya dapat membuat role `surveyor`; role Admin tidak dapat ditetapkan dari browser.
 
@@ -52,21 +52,23 @@ Impor repository ini di Vercel dengan root directory repository, framework prese
 
 Tambahkan domain production Vercel ke **Firebase Authentication > Settings > Authorized domains**, lalu redeploy frontend setelah mengubah environment variables. Jangan arahkan frontend production ke `127.0.0.1` atau mengaktifkan emulator.
 
-Vercel hanya menjalankan frontend. Firebase Authentication dan Firestore menyediakan layanan backend yang digunakan aplikasi; deploy Firestore Rules terpisah mengikuti langkah di atas. Emulator hanya diperlukan untuk development lokal dan tidak perlu dijalankan 24/7. Akun emulator juga terpisah dari akun project Firebase production.
+Vercel hanya menjalankan frontend. Firebase Authentication dan Firestore menyediakan layanan backend; seluruh alur aplikasi tidak memerlukan Cloud Functions atau paket Blaze. Deploy Firestore Rules secara terpisah mengikuti langkah di atas. Emulator hanya diperlukan untuk development lokal dan tidak perlu dijalankan 24/7. Akun emulator juga terpisah dari akun project Firebase production.
 
-Pastikan Email/Password, domain production, dan Firestore Rules sudah dikonfigurasi sebelum membuka pendaftaran production. Catatan: konfigurasi hosting ini tidak memindahkan penyimpanan shipment dari `localStorage` ke Firestore; lihat batasan penyimpanan di bawah sebelum menggunakan aplikasi untuk operasional.
+Pastikan Email/Password, domain production, dan Firestore Rules sudah dikonfigurasi sebelum membuka pendaftaran production.
 
 Pendaftaran menggunakan `createUserWithEmailAndPassword` dan `updateProfile`, lalu menyimpan profil privat pada `users/{uid}`. Profil berisi nama, email, NPP, dan role; hanya pemilik yang dapat membacanya. Direktori admin terpisah tidak menyimpan email, sedangkan Rules mengunci role ke `surveyor`, membatasi NPP Admin, dan menjaga keunikan NPP.
 
 Pendaftaran Surveyor terbuka untuk umum dan tidak membuktikan bahwa pendaftar adalah pegawai atau pemilik NPP yang dimasukkan. Jangan gunakan akun hasil pendaftaran terbuka sebagai verifikasi identitas pegawai atau untuk membuka data sensitif; sebelum produksi yang membatasi akses pegawai, aktifkan verifikasi email kantor/daftar pegawai yang disetujui Admin.
 
-### Batas penyimpanan shipment saat ini
+### Penyimpanan shipment
 
-Dashboard operasional masih memakai `LocalStorageShipmentRepository` dan belum membaca atau menulis koleksi `shipments` Firestore. Data sekarang dipisahkan berdasarkan UID akun dan bertahan saat logout lalu login kembali pada browser yang sama. Data **tidak** tersinkron antarperangkat/browser dan dapat hilang jika penyimpanan browser dihapus. Data lama yang sebelumnya tersimpan pada satu key global akan diambil oleh akun pertama yang login setelah pembaruan; pemilik data lama tidak dapat diketahui dari storage tersebut. Karena shipment tetap di localStorage, data belum mendapat perlindungan backend; `firestore.rules` baru mengatur koleksi Firestore. Jangan gunakan penyimpanan lokal untuk data operasional sensitif atau menganggap otorisasi shipment sudah siap produksi; migrasi repository shipment ke Firestore dan pengujian Emulator diperlukan sebelum peluncuran operasional.
+Repository aplikasi membaca dan menulis dokumen di koleksi `shipments` Firestore; pembaruan disubscribe secara realtime. Surveyor hanya mendapat dokumen dengan `createdByUid` yang sama dengan UID Auth-nya, sedangkan Admin dapat melihat semua shipment. Arsip, perubahan, dokumen metadata, dan timeline tetap berada dalam dokumen shipment yang sama. Pada login pertama Admin, seed 387 baris diimpor satu kali dengan marker Firestore; data seed yang sudah ada tidak ditimpa. Saat Surveyor login, data lokal non-seed miliknya dimigrasikan ke Firestore bila dokumen cloud belum ada. Setelah migrasi, Firestore menjadi sumber utama dan progress tersedia lintas browser/perangkat.
+
+Rules memvalidasi skema dan ukuran field tingkat atas, batas panjang list, pemilik, status dasar, dan transisi status Surveyor. Dokumen `users` yang berisi email hanya dapat dibaca oleh pemilik. Rules ini adalah prototipe yang perlu ditinjau dan diuji di Firebase Emulator sebelum dipakai luas. Perubahan file yang diunggah tetap hanya menyimpan metadata—isi file tidak tersimpan karena Firebase Storage belum diintegrasikan.
 
 ## Kesiapan produksi
 
-Aplikasi belum siap untuk peluncuran operasional. Autentikasi pegawai dan kontrol Admin sudah tersedia saat Firebase dikonfigurasi, tetapi shipment masih tersimpan per akun pada browser lokal dan unggahan hanya mencatat metadata tanpa menyimpan isi file. Sebelum peluncuran, migrasikan data shipment ke Firestore, uji rules dengan Firebase Emulator, dan siapkan penyimpanan file dengan akses unduh terotorisasi.
+Aplikasi belum sepenuhnya siap untuk peluncuran operasional: aturan Firestore harus dideploy dan diuji pada project yang benar, aturan akses perlu ditinjau, serta unggahan belum menyimpan isi file. Perubahan shipment dan progress login berikutnya disimpan di Firestore, tetapi data lama di perangkat hanya dapat dimigrasikan saat akun terkait login di browser yang menyimpan data itu.
 
 ## Penyimpanan dokumen
 
@@ -144,7 +146,7 @@ Pemeriksaan manual yang sudah dilakukan: sebagai Admin, edit Cargo DP pada shipm
 
 ## Data dan penggantian storage
 
-`ShipmentRepository` di `src/types.ts` adalah batas antara tampilan dan data. Implementasi localStorage berada di `src/services/repository.ts`. Untuk Google Sheets, buat implementasi repository yang memetakan kolom berikut: File No, GAR, Origin, Tugboat, Barge, Initial Draft, Final Draft, Cargo LP/DP kg, Commenced/Completed Discharge, Sub Lots, Status, Remarks, Revision Note, Created By/At, Updated At. Importer mempertahankan waktu akhir sumber sebagai legacy; metadata dokumen yang tidak diberikan sumber (ukuran, MIME type, pengunggah, tanggal unggah, dan versi) bersifat opsional.
+`ShipmentRepository` di `src/types.ts` adalah batas antara tampilan dan data. Implementasi Firestore dan migrasi data lokal lama berada di `src/services/repository.ts`; cache tampilan hanya di memori. Importer mempertahankan waktu akhir sumber sebagai legacy; metadata dokumen yang tidak diberikan sumber (ukuran, MIME type, pengunggah, tanggal unggah, dan versi) bersifat opsional.
 
 Seed impor dapat diregenerasi dari workbook sumber yang diberikan:
 
@@ -152,7 +154,7 @@ Seed impor dapat diregenerasi dari workbook sumber yang diberikan:
 node scripts/import-kai-monitoring.mjs "C:\Users\asus\Downloads\Monitoring DP KAI 2026.xlsx"
 ```
 
-Importer hanya mengambil baris dengan nilai numerik pada kolom `No.`; ID internal memakai nomor baris Excel karena `No.` berulang. Kolom `COA DP`, `BAST FULLSIGNED`, `LP`, dan dokumentasi `Initial/Final` dipetakan ke tipe dokumen masing-masing. File No kosong tetap kosong dan ditampilkan sebagai `-`; kolom yang tidak tersedia (termasuk GAR, Cargo LP, Sub Lot, dan status) tetap tidak tersedia. Tanggal `20 Mar 2026, 4505:30 LT` pada baris Excel 67 dibiarkan kosong karena waktunya tidak valid. Seed menggunakan localStorage key khusus agar data dari versi lama tidak menimpa data impor.
+Importer hanya mengambil baris dengan nilai numerik pada kolom `No.`; ID internal memakai nomor baris Excel karena `No.` berulang. Kolom `COA DP`, `BAST FULLSIGNED`, `LP`, dan dokumentasi `Initial/Final` dipetakan ke tipe dokumen masing-masing. File No kosong tetap kosong dan ditampilkan sebagai `-`; kolom yang tidak tersedia (termasuk GAR, Cargo LP, Sub Lot, dan status) tetap tidak tersedia. Tanggal `20 Mar 2026, 4505:30 LT` pada baris Excel 67 dibiarkan kosong karena waktunya tidak valid. Seed mempertahankan ID stabil agar impor satu kali ke koleksi Firestore tidak membuat dokumen duplikat.
 
 ## Pemeriksaan manual export
 

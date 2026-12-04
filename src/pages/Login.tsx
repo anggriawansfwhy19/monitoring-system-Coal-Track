@@ -8,7 +8,7 @@ import type { User } from '@/types';
 type Mode = 'login' | 'register' | 'reset';
 type LoginRole = 'ADMIN' | 'SURVEYOR';
 
-export function Login({ onLogin, authError = '' }: { onLogin: (user: User) => void; authError?: string }) {
+export function Login({ onLogin, authError = '' }: { onLogin: (user: User) => void | Promise<void>; authError?: string }) {
   const [mode, setMode] = useState<Mode>('login');
   const [loginRole, setLoginRole] = useState<LoginRole>('SURVEYOR');
   const [npp, setNpp] = useState('');
@@ -38,11 +38,11 @@ export function Login({ onLogin, authError = '' }: { onLogin: (user: User) => vo
     setBusy(true);
     try {
       if (mode === 'login') {
-        onLogin(await signInWithEmail(email, password, loginRole));
+        await onLogin(await signInWithEmail(email, password, loginRole));
       } else if (mode === 'register') {
         if (password !== confirmPassword) throw new Error('Konfirmasi password tidak sama.');
         if (password.length < 10) throw new Error('Password minimal 10 karakter.');
-        onLogin(await registerSurveyor({ npp, name, email, password }));
+        await onLogin(await registerSurveyor({ npp, name, email, password }));
       } else {
         await requestPasswordReset(email);
         setMessage('Jika email terdaftar, tautan reset password akan dikirim.');

@@ -146,7 +146,7 @@ export function ShipmentEditor({ shipment, user, onCancel, onSaved }: {
     onCancel();
   };
 
-  const save = (): void => {
+  const save = async (): Promise<void> => {
     const validation = validateShipmentEdit({
       fileNumber: draft.fileNumber,
       initialStart: draft.initialStart,
@@ -196,9 +196,9 @@ export function ShipmentEditor({ shipment, user, onCancel, onSaved }: {
       document.type === 'BAST_BLANK' && !shipment.documents.some((existing) => existing.id === document.id),
     );
     try {
-      const changed = repository.editShipment(shipment.id, patch, user);
+      const changed = await repository.editShipment(shipment.id, patch, user);
       if (changed && newBastBlankUploaded && ['Discharge Selesai', 'Menunggu BAST Kosong'].includes(shipment.status)) {
-        repository.changeStatus(shipment.id, 'Menunggu BAST TTD', user.name, `BAST kosong diunggah oleh ${user.name}`);
+        await repository.changeStatus(shipment.id, 'Menunggu BAST TTD', user.name, `BAST kosong diunggah oleh ${user.name}`);
       }
       onSaved(shipment.id, changed && bastNeedsReview, changed);
     } catch (saveError) {
@@ -285,7 +285,7 @@ export function ShipmentEditor({ shipment, user, onCancel, onSaved }: {
     {error && <p className="form-error">{error}</p>}
     <div className="wizard-actions edit-actions">
       <button type="button" className="button secondary" onClick={cancel}>Batal</button>
-      <button type="button" className="button primary" onClick={save}>Simpan perubahan</button>
+      <button type="button" className="button primary" onClick={() => void save()}>Simpan perubahan</button>
     </div>
   </>;
 }

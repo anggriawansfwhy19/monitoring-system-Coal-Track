@@ -76,14 +76,14 @@ export function MasterTracking({ shipments, user, notify, onOpen, onEdit, onChan
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const shown = filtered.slice((page - 1) * pageSize, page * pageSize);
 
-  const archive = (): void => {
+  const archive = async (): Promise<void> => {
     if (!archiveTarget) return;
     if (archiveReason.trim().length < 3) {
       setDialogError('Alasan minimal 3 karakter.');
       return;
     }
     try {
-      repository.archive(archiveTarget.id, user, archiveReason);
+      await repository.archive(archiveTarget.id, user, archiveReason);
       setArchiveTarget(null);
       setArchiveReason('');
       setDialogError('');
@@ -96,9 +96,9 @@ export function MasterTracking({ shipments, user, notify, onOpen, onEdit, onChan
     }
   };
 
-  const restore = (shipment: Shipment): void => {
+  const restore = async (shipment: Shipment): Promise<void> => {
     try {
-      repository.restore(shipment.id, user);
+      await repository.restore(shipment.id, user);
       setPage(1);
       setArchivedShipments(repository.listArchived());
       onChanged();
@@ -108,14 +108,14 @@ export function MasterTracking({ shipments, user, notify, onOpen, onEdit, onChan
     }
   };
 
-  const removePermanently = (): void => {
+  const removePermanently = async (): Promise<void> => {
     if (!removeTarget || !showArchived) return;
     if (fileNumberConfirmation !== removeTarget.fileNumber) {
       setDialogError('File No tidak cocok.');
       return;
     }
     try {
-      repository.remove(removeTarget.id, user);
+      await repository.remove(removeTarget.id, user);
       setArchivedShipments(repository.listArchived());
       setRemoveTarget(null);
       setFileNumberConfirmation('');
@@ -153,7 +153,7 @@ export function MasterTracking({ shipments, user, notify, onOpen, onEdit, onChan
             <tbody>{shown.map((shipment) => <tr key={shipment.id}>
               <td className="link-cell">{shipment.fileNumber || '-'}</td><td>{shipment.barge}</td><td>{shipment.tugboat || '-'}</td><td>{shipment.origin}</td>
               <td>{formatDate(shipment.archivedAt)}</td><td>{shipment.archivedBy || '-'}</td><td>{shipment.archiveReason || '-'}</td><td><StatusBadge status={shipment.status} /></td>
-              <td><div className="archive-actions"><button className="button secondary small" onClick={() => restore(shipment)}><RotateCcw size={14} /> Pulihkan</button>{isAdmin && ALLOW_PERMANENT_DELETE && <button className="icon-button danger-icon" aria-label="Hapus permanen" onClick={() => { setRemoveTarget(shipment); setFileNumberConfirmation(''); setDialogError(''); }}><Trash2 size={16} /></button>}</div></td>
+              <td><div className="archive-actions"><button className="button secondary small" onClick={() => void restore(shipment)}><RotateCcw size={14} /> Pulihkan</button>{isAdmin && ALLOW_PERMANENT_DELETE && <button className="icon-button danger-icon" aria-label="Hapus permanen" onClick={() => { setRemoveTarget(shipment); setFileNumberConfirmation(''); setDialogError(''); }}><Trash2 size={16} /></button>}</div></td>
             </tr>)}
               {shown.length === 0 && <tr><td colSpan={9} className="empty-table">Tidak ada shipment di arsip.</td></tr>}
             </tbody>
@@ -202,13 +202,13 @@ export function MasterTracking({ shipments, user, notify, onOpen, onEdit, onChan
       <p className="archive-warning">Shipment akan diarsipkan: hilang dari tabel, antrean tindakan, dashboard, dan export. Bisa dipulihkan dari Master Shipment Tracking &gt; Arsip.</p>
       <label className="input-label">Alasan *<textarea value={archiveReason} onChange={(event) => setArchiveReason(event.target.value)} placeholder="Masukkan alasan (minimal 3 karakter)" /></label>
       {dialogError && <p className="form-error">{dialogError}</p>}
-      <div className="modal-actions"><button className="button secondary" onClick={() => setArchiveTarget(null)}>Batal</button><button className="button danger-button" disabled={archiveReason.trim().length < 3} onClick={archive}>Arsipkan</button></div>
+      <div className="modal-actions"><button className="button secondary" onClick={() => setArchiveTarget(null)}>Batal</button><button className="button danger-button" disabled={archiveReason.trim().length < 3} onClick={() => void archive()}>Arsipkan</button></div>
     </div></div>}
     {removeTarget && showArchived && <div className="modal-backdrop"><div className="modal">
       <div className="modal-heading"><div><h2>Hapus permanen</h2><p>Tindakan ini tidak dapat dibatalkan.</p></div><button onClick={() => setRemoveTarget(null)} aria-label="Tutup">×</button></div>
       <label className="input-label">Ketik File No {removeTarget.fileNumber} untuk mengonfirmasi<input value={fileNumberConfirmation} onChange={(event) => setFileNumberConfirmation(event.target.value)} /></label>
       {dialogError && <p className="form-error">{dialogError}</p>}
-      <div className="modal-actions"><button className="button secondary" onClick={() => setRemoveTarget(null)}>Batal</button><button className="button danger-button" onClick={removePermanently}>Hapus permanen</button></div>
+      <div className="modal-actions"><button className="button secondary" onClick={() => setRemoveTarget(null)}>Batal</button><button className="button danger-button" onClick={() => void removePermanently()}>Hapus permanen</button></div>
     </div></div>}
   </>;
 }

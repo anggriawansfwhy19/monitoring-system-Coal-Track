@@ -15,7 +15,7 @@ import { UploadField } from '@/components/UploadField';
 
 export function ShipmentDetail({ shipment, user, onBack, onContinue, onEdit, onChange, notify }: { shipment: Shipment; user: User; onBack: () => void; onContinue: () => void; onEdit: () => void; onChange: () => void; notify: (message: string) => void }) {
   const [note, setNote] = useState(''); const [uploadType, setUploadType] = useState<DocumentType>('BAST_SIGNED');
-  const upload = (event: ChangeEvent<HTMLInputElement>, type: DocumentType): void => {
+  const upload = async (event: ChangeEvent<HTMLInputElement>, type: DocumentType): Promise<void> => {
     const file = event.target.files?.[0];
     if (!file) return;
     const fileError = getDocumentFileError(file);
@@ -23,31 +23,53 @@ export function ShipmentDetail({ shipment, user, onBack, onContinue, onEdit, onC
     const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
     const version = Math.max(0, ...shipment.documents.filter((document) => document.type === type).map((document) => document.version ?? 0)) + 1;
     const doc: Document = { id: `doc-${Date.now()}`, type, fileName: file.name, extension, size: file.size, mimeType: file.type, uploadedBy: user.name, uploadedAt: new Date().toISOString(), version };
-    repository.addDocument(shipment.id, doc);
-    if (type === 'BAST_BLANK') repository.changeStatus(shipment.id, 'Menunggu BAST TTD', user.name, `BAST kosong diunggah oleh ${user.name}`);
-    if (type === 'BAST_SIGNED') repository.changeStatus(shipment.id, 'Verifikasi Admin', user.name, 'BAST TTD diunggah oleh Surveyor');
-    onChange();
-    notify(FILE_STORAGE_ENABLED
-      ? type === 'BAST_BLANK' ? 'BAST Kosong berhasil diunggah.' : 'Dokumen berhasil diunggah.'
-      : 'Informasi dokumen dicatat, tetapi isi file belum tersimpan karena penyimpanan file belum terhubung.');
+    try {
+      await repository.addDocument(shipment.id, doc);
+      if (type === 'BAST_BLANK') await repository.changeStatus(shipment.id, 'Menunggu BAST TTD', user.name, `BAST kosong diunggah oleh ${user.name}`);
+      if (type === 'BAST_SIGNED') await repository.changeStatus(shipment.id, 'Verifikasi Admin', user.name, 'BAST TTD diunggah oleh Surveyor');
+      onChange();
+      notify(FILE_STORAGE_ENABLED
+        ? type === 'BAST_BLANK' ? 'BAST Kosong berhasil diunggah.' : 'Dokumen berhasil diunggah.'
+        : 'Informasi dokumen dicatat, tetapi isi file belum tersimpan karena penyimpanan file belum terhubung.');
+    } catch (reason) {
+      notify(reason instanceof Error ? reason.message : 'Dokumen tidak dapat disimpan ke Firestore.');
+    }
   };
-  const sendBastManually = (): void => {
+  const sendBastManually = async (): Promise<void> => {
     if (!window.confirm('BAST kosong tidak diunggah dan dikirim manual ke surveyor. Lanjutkan?')) return;
-    repository.changeStatus(shipment.id, 'Menunggu BAST TTD', user.name, 'BAST kosong dikirim manual');
-    onChange();
-    notify('BAST kosong ditandai dikirim manual.');
+    try {
+      await repository.changeStatus(shipment.id, 'Menunggu BAST TTD', user.name, 'BAST kosong dikirim manual');
+      onChange();
+      notify('BAST kosong ditandai dikirim manual.');
+    } catch (reason) {
+      notify(reason instanceof Error ? reason.message : 'Status shipment tidak dapat disimpan.');
+    }
   };
-  const verify = (complete: boolean): void => { if (!complete && !note.trim()) { notify('Catatan revisi wajib diisi.'); return; } repository.changeStatus(shipment.id, complete ? 'Menunggu COA' : 'Perlu Revisi', user.name, complete ? 'Verifikasi dokumen dinyatakan lengkap' : `Dikembalikan ke Surveyor: ${note}`); repository.update(shipment.id, { revisionNote: complete ? '' : note }); onChange(); notify(complete ? 'Dokumen lengkap, menunggu COA.' : 'Shipment dikembalikan ke Surveyor.'); };
-  const uploadCoa = (event: ChangeEvent<HTMLInputElement>): void => {
+  const verify = async (complete: boolean): Promise<void> => {
+    if (!complete && !note.trim()) { notify('Catatan revisi wajib diisi.'); return; }
+    try {
+      await repository.changeStatus(shipment.id, complete ? 'Menunggu COA' : 'Perlu Revisi', user.name, complete ? 'Verifikasi dokumen dinyatakan lengkap' : `Dikembalikan ke Surveyor: ${note}`);
+      await repository.update(shipment.id, { revisionNote: complete ? '' : note });
+      onChange();
+      notify(complete ? 'Dokumen lengkap, menunggu COA.' : 'Shipment dikembalikan ke Surveyor.');
+    } catch (reason) {
+      notify(reason instanceof Error ? reason.message : 'Verifikasi tidak dapat disimpan.');
+    }
+  };
+  const uploadCoa = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = event.target.files?.[0];
     if (!file) return;
     const fileError = getDocumentFileError(file);
     if (fileError) { notify(fileError); return; }
     const doc: Document = { id: `doc-${Date.now()}`, type: 'COA', fileName: file.name, extension: file.name.split('.').pop()?.toLowerCase() ?? '', size: file.size, mimeType: file.type, uploadedBy: user.name, uploadedAt: new Date().toISOString(), version: 1 };
-    repository.addDocument(shipment.id, doc);
-    repository.changeStatus(shipment.id, 'Complete', user.name, 'COA diunggah, shipment Complete');
-    onChange();
-    notify(FILE_STORAGE_ENABLED ? 'COA tersimpan. Shipment Complete.' : 'Informasi dokumen dicatat, tetapi isi file belum tersimpan karena penyimpanan file belum terhubung.');
+    try {
+      await repository.addDocument(shipment.id, doc);
+      await repository.changeStatus(shipment.id, 'Complete', user.name, 'COA diunggah, shipment Complete');
+      onChange();
+      notify(FILE_STORAGE_ENABLED ? 'COA tersimpan. Shipment Complete.' : 'Informasi dokumen dicatat, tetapi isi file belum tersimpan karena penyimpanan file belum terhubung.');
+    } catch (reason) {
+      notify(reason instanceof Error ? reason.message : 'COA tidak dapat disimpan.');
+    }
   };
   const subLotsUnavailable = shipment.status === 'Status tidak tersedia' && shipment.subLots.length === 0;
   const cargoVariance = getCargoVariance(shipment.cargoLoadingPortKg, shipment.cargoDischargePortKg);
@@ -123,7 +145,7 @@ export function ShipmentDetail({ shipment, user, onBack, onContinue, onEdit, onC
       {canPrepareBast && <section className="panel bast-preparation-panel">
         <div className="panel-heading"><div><h2>BAST Kosong</h2></div></div>
         <UploadField label="Upload BAST Kosong" type="BAST_BLANK" docs={shipment.documents} onUpload={upload} />
-        <button className="button secondary" onClick={sendBastManually}>Tandai dikirim manual (WA)</button>
+        <button className="button secondary" onClick={() => void sendBastManually()}>Tandai dikirim manual (WA)</button>
       </section>}
       {user.role === 'admin' && ['Verifikasi Admin', 'Perlu Revisi'].includes(shipment.status) && <div className="verification-box">
         <h3>Checklist verifikasi</h3>
@@ -135,8 +157,8 @@ export function ShipmentDetail({ shipment, user, onBack, onContinue, onEdit, onC
         ].map(([label, type]) => <label className="check-row" key={type}><input type="checkbox" checked={hasDoc(shipment, type as DocumentType)} readOnly /> {label}</label>)}
         <textarea placeholder="Catatan revisi (wajib jika dikembalikan)" value={note} onChange={(event) => setNote(event.target.value)} />
         <div className="modal-actions">
-          <button className="button secondary danger-button" onClick={() => verify(false)}>Kembalikan ke Surveyor</button>
-          <button className="button primary" onClick={() => verify(true)}><Check size={16} /> Lengkap</button>
+          <button className="button secondary danger-button" onClick={() => void verify(false)}>Kembalikan ke Surveyor</button>
+          <button className="button primary" onClick={() => void verify(true)}><Check size={16} /> Lengkap</button>
         </div>
       </div>}
       {user.role === 'admin' && shipment.status === 'Menunggu COA' && <label className="button primary upload-coa"><Upload size={16} /> Upload COA<input type="file" accept=".pdf,.doc,.docx" onChange={uploadCoa} hidden /></label>}

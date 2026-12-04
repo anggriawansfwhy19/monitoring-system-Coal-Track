@@ -64,11 +64,14 @@ function renderDetail(item = shipment(), user = admin, notify = () => undefined)
   />));
 }
 
-function clickButton(text: string): void {
+async function clickButton(text: string): Promise<void> {
   const button = Array.from(container.querySelectorAll('button'))
     .find((candidate) => candidate.textContent?.includes(text));
   if (!button) throw new Error(`Missing button containing "${text}"`);
-  act(() => button.click());
+  await act(async () => {
+    button.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 beforeEach(() => {
@@ -121,7 +124,7 @@ describe('admin BAST Kosong actions', () => {
     expect(container.querySelector('.bast-preparation-panel')).toBeNull();
   });
 
-  it('uploads a new BAST version and advances the status with the timeline action', () => {
+  it('uploads a new BAST version and advances the status with the timeline action', async () => {
     const notify = vi.fn();
     renderDetail(shipment(), admin, notify);
     const input = container.querySelector<HTMLInputElement>('.bast-preparation-panel input[type="file"]');
@@ -130,7 +133,10 @@ describe('admin BAST Kosong actions', () => {
     expect(container.textContent).toContain('bast-v2.pdf · isi file belum tersimpan');
     const file = new File(['pdf'], 'bast-v3.pdf', { type: 'application/pdf' });
     Object.defineProperty(input, 'files', { configurable: true, value: [file] });
-    act(() => input.dispatchEvent(new Event('change', { bubbles: true })));
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
 
     expect(repository.addDocument).toHaveBeenCalledWith('shipment-1', expect.objectContaining({
       type: 'BAST_BLANK',
@@ -186,15 +192,15 @@ describe('admin BAST Kosong actions', () => {
     expect(repository.changeStatus).not.toHaveBeenCalled();
   });
 
-  it('requires confirmation before marking the BAST as manually sent', () => {
+  it('requires confirmation before marking the BAST as manually sent', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     renderDetail();
 
-    clickButton('Tandai dikirim manual (WA)');
+    await clickButton('Tandai dikirim manual (WA)');
     expect(confirm).toHaveBeenLastCalledWith('BAST kosong tidak diunggah dan dikirim manual ke surveyor. Lanjutkan?');
     expect(repository.changeStatus).not.toHaveBeenCalled();
 
-    clickButton('Tandai dikirim manual (WA)');
+    await clickButton('Tandai dikirim manual (WA)');
     expect(repository.changeStatus).toHaveBeenCalledWith(
       'shipment-1',
       'Menunggu BAST TTD',

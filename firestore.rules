@@ -1,9 +1,21 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Surveyor profiles are self-created; Admin profiles must be provisioned by a trusted operator.
-    // Admin-visible directory entries omit email; NPP indexes bind one NPP to one UID.
-    // Legacy employees remain keyed by NPP, and shipments retain their existing schema.
+    // Assumed data model:
+    // - users/{uid}: private profile. Surveyor fields: name/email (strings <=120/254),
+    //   npp (unique string), role='surveyor'. Admin profile also has uid and isActive.
+    //   Users may read only their own profile; privileged role fields are protected.
+    // - userDirectory/{uid}: uid, name, npp, role, isActive; no email or other PII.
+    // - nppIndex/{npp}: uid string; one-to-one Surveyor NPP reservation.
+    // - employees/{npp}: legacy, operator-provisioned employee record and activation fields.
+    // - shipments/{shipmentId}: id, fileNumber, GAR, origin, tugboat, barge,
+    //   draft/discharge date strings, cargo kg values, subLots, status, remarks,
+    //   revisionNote, createdBy/createdByUid, createdAt/updatedAt, documents,
+    //   timeline and archive fields. Top-level fields are allowlisted and bounded;
+    //   nested arrays have list-size caps. createdByUid/createdAt/id are immutable
+    //   for Surveyors. Admins read all; Surveyors read only their own.
+    // - shipmentMetadata/seed-v1: version and Firestore timestamp marking one-time seed import.
+
     function signedIn() {
       return request.auth != null;
     }
@@ -13,15 +25,23 @@ service cloud.firestore {
     }
 
     function uidUnchanged(userId) {
-      return request.auth.uid == userId;
+      return signedIn() && request.auth.uid == userId;
     }
 
     function uidNotModified() {
       return request.resource.data.uid == resource.data.uid;
     }
 
+    function isConfiguredAdminIdentity() {
+      return signedIn()
+        && request.auth.uid == 'GsVQEw4WejTZlR4OJ31Uyl5qlE72'
+        && request.auth.token.email == 'awannnnnnnnn19@gmail.com';
+    }
+
     function validNpp(npp) {
       return npp is string
+        && npp.size() >= 2
+        && npp.size() <= 20
         && npp.matches('^[A-Z0-9][A-Z0-9-]{1,19}$')
         && !(npp in ['B827994', 'B827995', 'B827996', 'ADM002']);
     }
@@ -37,6 +57,16 @@ service cloud.firestore {
         && data.email.size() <= 254
         && validNpp(data.npp)
         && data.role == 'surveyor';
+    }
+
+    function isValidAdminProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'npp', 'role', 'isActive'])
+        && data.uid == userId
+        && data.email == 'awannnnnnnnn19@gmail.com'
+        && data.name == 'Anggriawan Sifa Wahyusesa'
+        && data.npp == 'ADM002'
+        && data.role == 'admin'
+        && data.isActive == true;
     }
 
     function isValidSurveyorDirectoryEntry(data) {
@@ -63,11 +93,13 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.role == request.auth.token.role;
     }
 
-    function isAdmin() {
-      return hasManualAdminProfile()
-        || (hasActiveEmployeeProfile()
-          && request.auth.token.role == 'ADMIN'
-          && request.auth.token.npp in ['B827994', 'B827995', 'B827996', 'ADM002']);
+    function hasActiveConfiguredAdminProfile() {
+      return isConfiguredAdminIdentity()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && isValidAdminProfile(
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data,
+          request.auth.uid
+        );
     }
 
     function hasManualAdminProfile() {
@@ -83,10 +115,130 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name.size() <= 120;
     }
 
+    function isAdmin() {
+      return hasActiveConfiguredAdminProfile()
+        || hasManualAdminProfile()
+        || (hasActiveEmployeeProfile()
+          && request.auth.token.role == 'ADMIN'
+          && request.auth.token.npp in ['B827994', 'B827995', 'B827996', 'ADM002']);
+    }
+
     function isSurveyor() {
-      return hasActiveEmployeeProfile()
-        && request.auth.token.role == 'SURVEYOR'
-        && !(request.auth.token.npp in ['B827994', 'B827995', 'B827996', 'ADM002']);
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'surveyor'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.email == request.auth.token.email
+        && exists(/databases/$(database)/documents/userDirectory/$(request.auth.uid))
+        && get(/databases/$(database)/documents/userDirectory/$(request.auth.uid)).data.uid == request.auth.uid
+        && get(/databases/$(database)/documents/userDirectory/$(request.auth.uid)).data.role == 'surveyor'
+        && get(/databases/$(database)/documents/userDirectory/$(request.auth.uid)).data.isActive == true;
+    }
+
+    function isValidShipment(data) {
+      return data.keys().hasAll([
+          'id', 'fileNumber', 'gar', 'origin', 'tugboat', 'barge',
+          'initialDraftStart', 'finalDraftStart', 'cargoLoadingPortKg',
+          'cargoDischargePortKg', 'commencedDischarge', 'completedDischarge',
+          'subLots', 'status', 'remarks', 'revisionNote', 'createdBy',
+          'createdAt', 'updatedAt', 'documents', 'timeline', 'archivedAt',
+          'archivedBy', 'archiveReason'
+        ])
+        && data.keys().hasOnly([
+          'id', 'fileNumber', 'gar', 'origin', 'tugboat', 'barge',
+          'initialDraftStart', 'initialDraftEnd', 'finalDraftStart',
+          'finalDraftEnd', 'finalDraftRangeStart', 'cargoLoadingPortKg',
+          'cargoDischargePortKg', 'cargoVarianceNote', 'commencedDischarge',
+          'completedDischarge', 'subLots', 'status', 'remarks',
+          'revisionNote', 'createdBy', 'createdByUid', 'createdAt',
+          'updatedAt', 'documents', 'timeline', 'archivedAt', 'archivedBy',
+          'archiveReason'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.fileNumber is string && data.fileNumber.size() <= 100
+        && (data.gar == null || (data.gar is number && data.gar >= 0 && data.gar <= 1000000))
+        && data.origin is string && data.origin.size() <= 120
+        && data.tugboat is string && data.tugboat.size() <= 120
+        && data.barge is string && data.barge.size() <= 120
+        && (data.initialDraftStart == null || (data.initialDraftStart is string && data.initialDraftStart.size() <= 40))
+        && (!('initialDraftEnd' in data) || data.initialDraftEnd == null || (data.initialDraftEnd is string && data.initialDraftEnd.size() <= 40))
+        && (data.finalDraftStart == null || (data.finalDraftStart is string && data.finalDraftStart.size() <= 40))
+        && (!('finalDraftEnd' in data) || data.finalDraftEnd == null || (data.finalDraftEnd is string && data.finalDraftEnd.size() <= 40))
+        && (!('finalDraftRangeStart' in data) || data.finalDraftRangeStart == null || (data.finalDraftRangeStart is string && data.finalDraftRangeStart.size() <= 40))
+        && (data.cargoLoadingPortKg == null || (data.cargoLoadingPortKg is number && data.cargoLoadingPortKg >= 0 && data.cargoLoadingPortKg <= 1000000000000))
+        && (data.cargoDischargePortKg == null || (data.cargoDischargePortKg is number && data.cargoDischargePortKg >= 0 && data.cargoDischargePortKg <= 1000000000000))
+        && (!('cargoVarianceNote' in data) || (data.cargoVarianceNote is string && data.cargoVarianceNote.size() <= 300))
+        && (data.commencedDischarge == null || (data.commencedDischarge is string && data.commencedDischarge.size() <= 40))
+        && (data.completedDischarge == null || (data.completedDischarge is string && data.completedDischarge.size() <= 40))
+        && data.subLots is list && data.subLots.size() <= 200
+        && data.status in [
+          'Initial Draft', 'Final Draft', 'Dokumen Diunggah', 'Sampling',
+          'Discharge Selesai', 'Menunggu BAST Kosong', 'Menunggu BAST TTD',
+          'Verifikasi Admin', 'Perlu Revisi', 'Menunggu COA', 'Complete',
+          'Status tidak tersedia'
+        ]
+        && data.remarks is string && data.remarks.size() <= 2000
+        && data.revisionNote is string && data.revisionNote.size() <= 2000
+        && data.createdBy is string && data.createdBy.size() <= 120
+        && (!('createdByUid' in data) || (data.createdByUid is string && data.createdByUid.size() <= 128))
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() <= 40
+        && data.documents is list && data.documents.size() <= 100
+        && data.timeline is list && data.timeline.size() <= 1000
+        && (data.archivedAt == null || (data.archivedAt is string && data.archivedAt.size() <= 40))
+        && (data.archivedBy == null || (data.archivedBy is string && data.archivedBy.size() <= 120))
+        && (data.archiveReason == null || (data.archiveReason is string && data.archiveReason.size() <= 1000));
+    }
+
+    function isSurveyorWritableStatus(status) {
+      return status in [
+        'Initial Draft', 'Final Draft', 'Dokumen Diunggah', 'Sampling',
+        'Discharge Selesai', 'Menunggu BAST Kosong', 'Menunggu BAST TTD',
+        'Verifikasi Admin'
+      ];
+    }
+
+    function hasRequiredFieldsForSurveyorStatus(data) {
+      return (data.status == 'Initial Draft'
+          && data.initialDraftStart is string
+          && data.initialDraftStart.size() > 0)
+        || (data.status == 'Final Draft'
+          && data.finalDraftStart is string
+          && data.cargoLoadingPortKg is number
+          && data.cargoDischargePortKg is number)
+        || (data.status == 'Dokumen Diunggah'
+          && data.documents.size() >= 3)
+        || (data.status == 'Sampling'
+          && data.commencedDischarge is string
+          && data.subLots.size() > 0)
+        || (data.status == 'Discharge Selesai'
+          && data.completedDischarge is string)
+        || (data.status == 'Menunggu BAST Kosong'
+          && data.completedDischarge is string)
+        || (data.status == 'Menunggu BAST TTD'
+          && data.completedDischarge is string
+          && data.documents.size() >= 4)
+        || (data.status == 'Verifikasi Admin'
+          && data.completedDischarge is string
+          && data.documents.size() >= 5);
+    }
+
+    function validSurveyorStatusTransition() {
+      let previous = resource.data.status;
+      let next = request.resource.data.status;
+      return next == previous
+        || (previous == 'Initial Draft' && next == 'Final Draft')
+        || (previous == 'Final Draft' && next == 'Dokumen Diunggah')
+        || (previous == 'Dokumen Diunggah' && next == 'Sampling')
+        || (previous == 'Sampling' && next in ['Discharge Selesai', 'Menunggu BAST Kosong'])
+        || (previous == 'Discharge Selesai' && next in ['Menunggu BAST Kosong', 'Menunggu BAST TTD', 'Verifikasi Admin'])
+        || (previous == 'Menunggu BAST Kosong' && next in ['Menunggu BAST TTD', 'Verifikasi Admin'])
+        || (previous == 'Menunggu BAST TTD' && next == 'Verifikasi Admin');
+    }
+
+    function immutableShipmentFieldsUnchanged() {
+      return request.resource.data.id == resource.data.id
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.createdAt == resource.data.createdAt;
     }
 
     match /employees/{npp} {
@@ -100,13 +252,31 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isOwner(userId)
         && uidUnchanged(userId)
-        && isValidSurveyorProfile(request.resource.data)
-        && request.resource.data.email == request.auth.token.email
-        && !exists(/databases/$(database)/documents/employees/$(request.resource.data.npp))
-        && getAfter(/databases/$(database)/documents/userDirectory/$(userId)).data.uid == request.auth.uid
-        && getAfter(/databases/$(database)/documents/userDirectory/$(userId)).data.npp == request.resource.data.npp
-        && getAfter(/databases/$(database)/documents/nppIndex/$(request.resource.data.npp)).data.uid == request.auth.uid;
-      allow update, delete: if false;
+        && (
+          (isConfiguredAdminIdentity() && isValidAdminProfile(request.resource.data, userId))
+          || (
+            isValidSurveyorProfile(request.resource.data)
+            && request.resource.data.email == request.auth.token.email
+            && !exists(/databases/$(database)/documents/employees/$(request.resource.data.npp))
+            && getAfter(/databases/$(database)/documents/userDirectory/$(userId)).data.uid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/userDirectory/$(userId)).data.npp == request.resource.data.npp
+            && getAfter(/databases/$(database)/documents/nppIndex/$(request.resource.data.npp)).data.uid == request.auth.uid
+          )
+        );
+      allow update: if isOwner(userId)
+        && (
+          (isConfiguredAdminIdentity() && isValidAdminProfile(request.resource.data, userId))
+          || (
+            resource.data.role == 'surveyor'
+            && isValidSurveyorProfile(request.resource.data)
+            && request.resource.data.email == resource.data.email
+            && request.resource.data.npp == resource.data.npp
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+            && getAfter(/databases/$(database)/documents/userDirectory/$(userId)).data.name == request.resource.data.name
+          )
+        );
+      allow delete: if false;
     }
 
     match /userDirectory/{userId} {
@@ -127,7 +297,18 @@ service cloud.firestore {
         && request.resource.data.name == resource.data.name
         && request.resource.data.npp == resource.data.npp
         && request.resource.data.role == resource.data.role
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isActive']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isActive'])
+        || (
+          isOwner(userId)
+          && isValidSurveyorDirectoryEntry(request.resource.data)
+          && uidNotModified()
+          && request.resource.data.uid == userId
+          && request.resource.data.npp == resource.data.npp
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.isActive == resource.data.isActive
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+          && getAfter(/databases/$(database)/documents/users/$(userId)).data.name == request.resource.data.name
+        );
       allow delete: if false;
     }
 
@@ -149,52 +330,56 @@ service cloud.firestore {
     match /shipments/{shipmentId} {
       allow get, list: if isAdmin()
         || (isSurveyor() && resource.data.createdByUid == request.auth.uid);
-      allow create: if isAdmin()
-        || (isSurveyor()
-          && request.resource.data.createdByUid == request.auth.uid
-          && request.resource.data.status == 'Initial Draft'
-          && request.resource.data.archivedAt == null);
-      allow update: if isAdmin()
-        || (isSurveyor()
-          && resource.data.createdByUid == request.auth.uid
-          && request.resource.data.createdByUid == request.auth.uid
-          && resource.data.archivedAt == null
-          && request.resource.data.archivedAt == null
-          && request.resource.data.status in [
-            'Initial Draft',
-            'Final Draft',
-            'Dokumen Diunggah',
-            'Sampling',
-            'Discharge Selesai',
-            'Menunggu BAST Kosong',
-            'Menunggu BAST TTD',
-            'Verifikasi Admin'
-          ]
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'fileNumber',
-            'gar',
-            'origin',
-            'tugboat',
-            'barge',
-            'initialDraftStart',
-            'initialDraftEnd',
-            'finalDraftStart',
-            'finalDraftEnd',
-            'finalDraftRangeStart',
-            'cargoLoadingPortKg',
-            'cargoDischargePortKg',
-            'cargoVarianceNote',
-            'commencedDischarge',
-            'completedDischarge',
-            'subLots',
-            'status',
-            'remarks',
-            'revisionNote',
-            'documents',
-            'timeline',
-            'updatedAt'
-          ]));
-      allow delete: if isAdmin();
+      allow create: if isValidShipment(request.resource.data)
+        && request.resource.data.id == shipmentId
+        && (
+          isAdmin()
+          || (
+            isSurveyor()
+            && request.resource.data.createdByUid == request.auth.uid
+            && request.resource.data.status == 'Initial Draft'
+            && request.resource.data.fileNumber.size() > 0
+            && request.resource.data.initialDraftStart is string
+            && request.resource.data.initialDraftStart.size() > 0
+            && request.resource.data.archivedAt == null
+          )
+        );
+      allow update: if isValidShipment(request.resource.data)
+        && request.resource.data.id == shipmentId
+        && (
+          isAdmin()
+          || (
+            isSurveyor()
+            && resource.data.createdByUid == request.auth.uid
+            && request.resource.data.createdByUid == request.auth.uid
+            && resource.data.archivedAt == null
+            && request.resource.data.archivedAt == null
+            && isSurveyorWritableStatus(request.resource.data.status)
+            && hasRequiredFieldsForSurveyorStatus(request.resource.data)
+            && validSurveyorStatusTransition()
+            && immutableShipmentFieldsUnchanged()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'fileNumber', 'gar', 'origin', 'tugboat', 'barge',
+              'initialDraftStart', 'initialDraftEnd', 'finalDraftStart',
+              'finalDraftEnd', 'finalDraftRangeStart', 'cargoLoadingPortKg',
+              'cargoDischargePortKg', 'cargoVarianceNote', 'commencedDischarge',
+              'completedDischarge', 'subLots', 'status', 'remarks',
+              'revisionNote', 'documents', 'timeline', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && resource.data.archivedAt is string;
+    }
+
+    match /shipmentMetadata/{metadataId} {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && metadataId == 'seed-v1'
+        && request.resource.data.keys().hasOnly(['version', 'initializedAt'])
+        && request.resource.data.version == 1
+        && request.resource.data.initializedAt is timestamp;
+      allow delete: if false;
     }
 
     match /{document=**} {

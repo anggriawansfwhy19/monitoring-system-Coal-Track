@@ -27,13 +27,13 @@ export interface ShipmentRepository {
   list(): Shipment[];
   listArchived(): Shipment[];
   get(id: string): Shipment | undefined;
-  create(shipment: Shipment): void;
-  update(id: string, patch: Partial<Shipment>, actor?: string): void;
-  editShipment(id: string, patch: ShipmentEditPatch, actor: User): boolean;
-  archive(id: string, actor: User, reason: string): void;
-  restore(id: string, actor: User): void;
-  remove(id: string, actor: User): void;
-  addDocument(id: string, document: Document): void;
-  changeStatus(id: string, status: Status, actor: string, action: string): void;
-  reset(): void;
+  create(shipment: Shipment): void | Promise<void>;
+  update(id: string, patch: Partial<Shipment>, actor?: string): void | Promise<void>;
+  editShipment(id: string, patch: ShipmentEditPatch, actor: User): boolean | Promise<boolean>;
+  archive(id: string, actor: User, reason: string): void | Promise<void>;
+  restore(id: string, actor: User): void | Promise<void>;
+  remove(id: string, actor: User): void | Promise<void>;
+  addDocument(id: string, document: Document): void | Promise<void>;
+  changeStatus(id: string, status: Status, actor: string, action: string): void | Promise<void>;
+  reset(): void | Promise<void>;
 }

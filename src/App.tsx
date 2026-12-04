@@ -24,7 +24,7 @@ function App() {
   const currentUser = useRef<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
-  const [shipments, setShipments] = useState<Shipment[]>(() => repository.list());
+  const [shipments, setShipments] = useState<Shipment[]>([]);
   const [page, setPage] = useState('dashboard');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -43,7 +43,7 @@ function App() {
       if (!active) return;
       if (!firebaseUser) {
         currentUser.current = null;
-        repository.setUserScope(null);
+        repository.disconnect();
         setUser(null);
         setAuthReady(true);
         return;
@@ -57,8 +57,14 @@ function App() {
             setPage(profile.role === 'admin' ? 'dashboard' : 'shipments');
             setSelectedId(null);
           }
-          if (accountChanged) {
-            repository.setUserScope(profile.uid ?? profile.id);
+          if (accountChanged || currentUser.current?.role !== profile.role) {
+            await repository.connect(
+              profile.uid ?? profile.id,
+              profile.role,
+              () => setShipments(repository.list()),
+              (error) => setToast(error.message),
+            );
+            if (!active) return;
             setShipments(repository.list());
           }
           currentUser.current = profile;
@@ -74,7 +80,7 @@ function App() {
             return;
           }
           currentUser.current = null;
-          repository.setUserScope(null);
+          repository.disconnect();
           setUser(null);
           setAuthError(reason instanceof Error ? reason.message : 'Akun tidak memiliki akses yang sah.');
           setAuthReady(true);
@@ -89,8 +95,13 @@ function App() {
     };
   }, []);
 
-  const login = (selectedUser: User): void => {
-    repository.setUserScope(selectedUser.uid ?? selectedUser.id);
+  const login = async (selectedUser: User): Promise<void> => {
+    await repository.connect(
+      selectedUser.uid ?? selectedUser.id,
+      selectedUser.role,
+      () => setShipments(repository.list()),
+      (error) => setToast(error.message),
+    );
     setShipments(repository.list());
     currentUser.current = selectedUser;
     setSelectedId(null);
@@ -110,7 +121,7 @@ function App() {
     setSelectedId(null);
     setPage('dashboard');
     currentUser.current = null;
-    repository.setUserScope(null);
+    repository.disconnect();
     setUser(null);
   };
   const navigate = (nextPage: string, id: string | null = null): void => {
@@ -128,17 +139,6 @@ function App() {
     setSelectedId(id);
     setPage(nextPage);
   };
-  const resetData = (): void => {
-    if (user?.role !== 'admin') {
-      notify('Hanya Admin yang dapat memulihkan data.');
-      return;
-    }
-    repository.reset();
-    refresh();
-    notify('Data awal berhasil dipulihkan.');
-    setPage('dashboard');
-  };
-
   if (!authReady) return <main className="login-page"><section className="login-panel" role="status">Memeriksa sesi CoalTrack...</section></main>;
   if (!user) return <Login onLogin={login} authError={authError} />;
 
@@ -161,7 +161,7 @@ function App() {
     {page === 'detail' && selected && <ShipmentDetail shipment={selected} user={user} onBack={() => navigate(user.role === 'admin' ? 'queue' : 'shipments')} onContinue={() => navigate('wizard', selected.id)} onEdit={() => navigate('edit', selected.id)} onChange={refresh} notify={notify} />}
     {page === 'edit' && selected && user.role === 'admin' && <ShipmentEditor shipment={selected} user={user} onCancel={() => navigate('detail', selected.id)} onSaved={(id, bastNeedsReview, changed) => { refresh(); navigate('detail', id); notify(bastNeedsReview ? 'Periksa kembali BAST Kosong yang tersimpan setelah perubahan data.' : changed ? 'Perubahan shipment tersimpan.' : 'Tidak ada perubahan untuk disimpan.'); }} />}
     {page === 'wizard' && user.role === 'surveyor' && <ShipmentWizard user={user} shipment={selectedId ? selected ?? undefined : undefined} onCancel={() => navigate('shipments')} onSaved={(id) => { refresh(); navigate('detail', id); notify('Shipment berhasil disimpan.'); }} />}
-    {page === 'settings' && user.role === 'admin' && <SettingsPage onReset={resetData} />}
+    {page === 'settings' && user.role === 'admin' && <SettingsPage />}
     {toast && <Toast message={toast} />}
   </AppShell>;
 }

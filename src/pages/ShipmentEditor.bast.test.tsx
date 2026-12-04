@@ -59,7 +59,7 @@ afterEach(() => {
 });
 
 describe('ShipmentEditor BAST upload', () => {
-  it('advances eligible shipments when BAST Kosong is uploaded through the document controls', () => {
+  it('advances eligible shipments when BAST Kosong is uploaded through the document controls', async () => {
     const uploadRow = Array.from(container.querySelectorAll('.upload-field'))
       .find((row) => row.textContent?.includes('BAST Kosong'));
     const input = uploadRow?.querySelector<HTMLInputElement>('input[type="file"]');
@@ -71,7 +71,10 @@ describe('ShipmentEditor BAST upload', () => {
     const saveButton = Array.from(container.querySelectorAll('button'))
       .find((button) => button.textContent?.includes('Simpan perubahan'));
     if (!saveButton) throw new Error('Expected the save changes button');
-    act(() => saveButton.click());
+    await act(async () => {
+      saveButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
 
     expect(repository.editShipment).toHaveBeenCalledWith('shipment-1', expect.objectContaining({
       documents: [expect.objectContaining({ type: 'BAST_BLANK', fileName: 'bast.pdf', version: 1 })],

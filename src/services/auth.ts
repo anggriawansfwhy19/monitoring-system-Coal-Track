@@ -13,6 +13,7 @@ import {
   getDoc,
   getDocs,
   runTransaction,
+  setDoc,
   updateDoc,
 } from 'firebase/firestore';
 import type { Role, User } from '@/types';
@@ -49,6 +50,9 @@ type SurveyorDirectoryEntry = {
   isActive: boolean;
 };
 const ADMIN_NPPS = new Set(['B827994', 'B827995', 'B827996', 'ADM002']);
+const AUTO_ADMIN_UID = 'GsVQEw4WejTZlR4OJ31Uyl5qlE72';
+const AUTO_ADMIN_EMAIL = 'awannnnnnnnn19@gmail.com';
+const AUTO_ADMIN_NAME = 'Anggriawan Sifa Wahyusesa';
 const NPP_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,19}$/;
 let surveyorRegistrationPending = false;
 
@@ -67,6 +71,18 @@ function toAppRole(role: FirebaseRole): Role {
 
 export async function loadAuthorizedUser(firebaseUser: FirebaseUser): Promise<User> {
   const { db: firestore } = requireFirebase();
+  if (firebaseUser.uid === AUTO_ADMIN_UID && firebaseUser.email === AUTO_ADMIN_EMAIL) {
+    await setDoc(doc(firestore, 'users', firebaseUser.uid), {
+      uid: firebaseUser.uid,
+      email: AUTO_ADMIN_EMAIL,
+      name: AUTO_ADMIN_NAME,
+      npp: 'ADM002',
+      role: 'admin',
+      isActive: true,
+    }, { merge: true });
+    return { id: 'ADM002', uid: firebaseUser.uid, name: AUTO_ADMIN_NAME, role: 'admin' };
+  }
+
   const profileSnapshot = await getDoc(doc(firestore, 'users', firebaseUser.uid));
   if (profileSnapshot.exists()) {
     const profileData = profileSnapshot.data();

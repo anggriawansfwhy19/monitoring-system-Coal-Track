@@ -97,26 +97,29 @@ function setTextareaValue(input: HTMLTextAreaElement, value: string): void {
   });
 }
 
-function clickButton(text: string): void {
+async function clickButton(text: string): Promise<void> {
   const button = Array.from(container.querySelectorAll('button'))
     .find((candidate) => candidate.textContent?.includes(text));
   if (!button) throw new Error(`Missing button containing "${text}"`);
-  act(() => button.click());
+  await act(async () => {
+    button.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 describe('ShipmentWizard draft date fields', () => {
-  it('requires one Initial Draft field and reports an error when saving step 1 empty', () => {
+  it('requires one Initial Draft field and reports an error when saving step 1 empty', async () => {
     expect(container.querySelectorAll('input[type="date"]')).toHaveLength(1);
     expect(container.querySelectorAll('input[type="time"]')).toHaveLength(1);
     expect(container.textContent).toContain('Initial Draft *');
     expect(container.textContent?.toLowerCase()).not.toContain('mulai');
     expect(container.textContent?.toLowerCase()).not.toContain('selesai');
 
-    clickButton('Simpan & Lanjut');
+    await clickButton('Simpan & Lanjut');
     expect(container.textContent).toContain('File no dan waktu Initial Draft wajib diisi.');
   });
 
-  it('saves the canonical Initial Draft and requires one Final Draft field in step 2', () => {
+  it('saves the canonical Initial Draft and requires one Final Draft field in step 2', async () => {
     const fileNumber = container.querySelector<HTMLInputElement>('.reg-identity-fields input');
     const date = container.querySelector<HTMLInputElement>('input[type="date"]');
     const time = container.querySelector<HTMLInputElement>('input[type="time"]');
@@ -125,7 +128,7 @@ describe('ShipmentWizard draft date fields', () => {
     setValue(fileNumber, '1234');
     setValue(date, '2026-11-25');
     setValue(time, '08:00');
-    clickButton('Simpan & Lanjut');
+    await clickButton('Simpan & Lanjut');
 
     expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({
       fileNumber: '1234',
@@ -137,18 +140,18 @@ describe('ShipmentWizard draft date fields', () => {
     expect(container.textContent?.toLowerCase()).not.toContain('mulai');
     expect(container.textContent?.toLowerCase()).not.toContain('selesai');
 
-    clickButton('Simpan & Lanjut');
+    await clickButton('Simpan & Lanjut');
     expect(container.textContent).toContain('Final Draft serta Cargo LP dan DP wajib diisi.');
   });
 
-  it('requires Commenced to save step 4 and Completed before submit', () => {
+  it('requires Commenced to save step 4 and Completed before submit', async () => {
     const shipment = stepFourShipment();
     vi.mocked(repository.get).mockReturnValue(shipment);
     act(() => root.unmount());
     root = createRoot(container);
     renderWizard(shipment);
 
-    clickButton('Simpan & Lanjut');
+    await clickButton('Simpan & Lanjut');
     expect(container.textContent).toContain('Commenced Discharged wajib diisi.');
     expect(container.textContent).not.toContain('Actual Sample');
 
@@ -157,14 +160,14 @@ describe('ShipmentWizard draft date fields', () => {
     if (!dates[0] || !times[0]) throw new Error('Expected Commenced Discharge inputs to render');
     setValue(dates[0], '2026-11-25');
     setValue(times[0], '09:00');
-    clickButton('Simpan & Lanjut');
+    await clickButton('Simpan & Lanjut');
     expect(container.textContent).not.toContain('Actual Sample');
 
-    clickButton('Submit Complete Discharge');
+    await clickButton('Submit Complete Discharge');
     expect(container.textContent).toContain('Completed Discharged wajib diisi sebelum submit.');
   });
 
-  it('blocks Completed Discharge earlier than Commenced Discharge', () => {
+  it('blocks Completed Discharge earlier than Commenced Discharge', async () => {
     const shipment = stepFourShipment();
     vi.mocked(repository.get).mockReturnValue(shipment);
     act(() => root.unmount());
@@ -179,11 +182,11 @@ describe('ShipmentWizard draft date fields', () => {
     setValue(dates[1], '2026-11-25');
     setValue(times[1], '08:30');
 
-    clickButton('Simpan & Lanjut');
+    await clickButton('Simpan & Lanjut');
     expect(container.textContent).toContain('Completed Discharged harus setelah Commenced Discharged.');
   });
 
-  it('keeps the last sub lot editable and saves its typed tonnage as kilograms', () => {
+  it('keeps the last sub lot editable and saves its typed tonnage as kilograms', async () => {
     const shipment = stepFourShipment();
     vi.mocked(repository.get).mockReturnValue(shipment);
     act(() => root.unmount());
@@ -202,14 +205,14 @@ describe('ShipmentWizard draft date fields', () => {
     if (!dates[0] || !times[0]) throw new Error('Expected Commenced Discharge inputs to render');
     setValue(dates[0], '2026-11-25');
     setValue(times[0], '09:00');
-    clickButton('Simpan');
+    await clickButton('Simpan');
 
     expect(repository.update).toHaveBeenCalledWith('existing-shipment', expect.objectContaining({
       subLots: [expect.objectContaining({ id: 'lot-1', tonnageKg: 5000780, actualSampleKg: 250 })],
     }), 'Surveyor');
   });
 
-  it('saves sub lot totals independently of Cargo DP without warnings or errors', () => {
+  it('saves sub lot totals independently of Cargo DP without warnings or errors', async () => {
     const shipment = stepFourShipment();
     vi.mocked(repository.get).mockReturnValue(shipment);
     act(() => root.unmount());
@@ -226,7 +229,7 @@ describe('ShipmentWizard draft date fields', () => {
     if (!dates[0] || !times[0]) throw new Error('Expected Commenced Discharge inputs');
     setValue(dates[0], '2026-11-25');
     setValue(times[0], '09:00');
-    clickButton('Simpan');
+    await clickButton('Simpan');
 
     expect(container.querySelector('.form-error')).toBeNull();
     expect(container.querySelector('.warning-note')).toBeNull();
@@ -239,7 +242,7 @@ describe('ShipmentWizard draft date fields', () => {
     expect(shipment.cargoDischargePortKg).toBe(10000000);
   });
 
-  it('blocks saving when any sub lot tonnage is empty', () => {
+  it('blocks saving when any sub lot tonnage is empty', async () => {
     const shipment = stepFourShipment();
     vi.mocked(repository.get).mockReturnValue(shipment);
     act(() => root.unmount());
@@ -250,13 +253,13 @@ describe('ShipmentWizard draft date fields', () => {
       .find((input) => input.closest('label')?.textContent?.includes('Tonnage (MT)'));
     if (!tonnage) throw new Error('Expected an editable tonnage input');
     setValue(tonnage, '');
-    clickButton('Simpan');
+    await clickButton('Simpan');
 
     expect(container.textContent).toContain('Tonnage Sub Lot 1 wajib diisi.');
     expect(repository.update).not.toHaveBeenCalled();
   });
 
-  it('shows live cargo variance, saves a trimmed note, and clears it when values return in range', () => {
+  it('shows live cargo variance, saves a trimmed note, and clears it when values return in range', async () => {
     const shipment = cargoStepShipment();
     vi.mocked(repository.get).mockReturnValue(shipment);
     act(() => root.unmount());
@@ -274,7 +277,7 @@ describe('ShipmentWizard draft date fields', () => {
     const note = container.querySelector<HTMLTextAreaElement>('.cargo-variance-note textarea');
     if (!note) throw new Error('Expected the optional cargo variance note');
     setTextareaValue(note, '  Timbang ulang  ');
-    clickButton('Simpan');
+    await clickButton('Simpan');
 
     expect(repository.update).toHaveBeenNthCalledWith(1, shipment.id, expect.objectContaining({
       cargoLoadingPortKg: 10313500,
@@ -286,13 +289,13 @@ describe('ShipmentWizard draft date fields', () => {
     expect(container.textContent).toContain('Selisih DP terhadap LP: +51.500 MT (0.50%). Batas: 0.5%.');
     expect(container.textContent).not.toContain('Selisih Cargo DP terhadap LP di luar batas');
     expect(container.querySelector('.cargo-variance-note textarea')).toBeNull();
-    clickButton('Simpan');
+    await clickButton('Simpan');
     expect(repository.update).toHaveBeenNthCalledWith(2, shipment.id, expect.objectContaining({
       cargoVarianceNote: undefined,
     }), 'Surveyor');
   });
 
-  it('allows saving an outside pair without a note and shows the warning on review', () => {
+  it('allows saving an outside pair without a note and shows the warning on review', async () => {
     const shipment = cargoStepShipment();
     vi.mocked(repository.get).mockReturnValue(shipment);
     act(() => root.unmount());
@@ -303,7 +306,7 @@ describe('ShipmentWizard draft date fields', () => {
       .filter((input) => input.closest('label')?.textContent?.includes('(MT)'));
     if (!cargoInputs[0] || !cargoInputs[1]) throw new Error('Expected Cargo LP and DP inputs');
     setValue(cargoInputs[1], '10,412.700');
-    clickButton('Simpan');
+    await clickButton('Simpan');
     expect(repository.update).toHaveBeenCalledWith(shipment.id, expect.objectContaining({
       cargoVarianceNote: '',
     }), 'Surveyor');

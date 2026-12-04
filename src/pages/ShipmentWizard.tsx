@@ -31,6 +31,7 @@ export function ShipmentWizard({ user, shipment, onCancel, onSaved }: { user: Us
     ? Object.fromEntries(shipment.subLots.map((lot) => [lot.id, lot.tonnageKg ? formatMT(lot.tonnageKg) : '']))
     : {});
   const lotIdCounter = useRef(0);
+  const [saving, setSaving] = useState(false);
   const update = (key: keyof typeof draft, value: string): void => {
     if (key === 'commenced' || key === 'completed') {
       setWarnConfirmed(false);
@@ -73,59 +74,67 @@ export function ShipmentWizard({ user, shipment, onCancel, onSaved }: { user: Us
     }
     return true;
   };
-  const saveStep = (): string | null => {
+  const saveStep = async (): Promise<string | null> => {
     if (!validateStep()) return null;
     const stepStatuses: Record<number, Status> = { 1: 'Initial Draft', 2: 'Final Draft', 3: 'Dokumen Diunggah', 4: 'Sampling', 5: 'Menunggu BAST Kosong' };
     const targetStatus = stepStatuses[step];
-    if (step === 1 && !shipmentId) {
-      const id = `shp-${Date.now()}`;
-      const createdAt = new Date().toISOString();
-      repository.create({
-        id, fileNumber: draft.fileNumber, gar: Number(draft.gar) || 4000, origin: draft.origin, tugboat: draft.tugboat, barge: draft.barge,
-        initialDraftStart: draft.initialStart, finalDraftStart: null,
-        cargoLoadingPortKg: null, cargoDischargePortKg: null, commencedDischarge: null, completedDischarge: null,
-        subLots: [], status: 'Initial Draft', remarks: '', revisionNote: '', createdBy: user.name, createdByUid: user.uid, createdAt, updatedAt: createdAt,
-        documents: [], timeline: [{ id: `act-${Date.now()}`, actor: user.name, at: createdAt, action: 'Langkah 1 disimpan' }],
-        archivedAt: null, archivedBy: null, archiveReason: null,
-      });
-      setShipmentId(id);
-      setSavedStep(1);
-      return id;
+    setSaving(true);
+    try {
+      if (step === 1 && !shipmentId) {
+        const id = `shp-${Date.now()}`;
+        const createdAt = new Date().toISOString();
+        await repository.create({
+          id, fileNumber: draft.fileNumber, gar: Number(draft.gar) || 4000, origin: draft.origin, tugboat: draft.tugboat, barge: draft.barge,
+          initialDraftStart: draft.initialStart, finalDraftStart: null,
+          cargoLoadingPortKg: null, cargoDischargePortKg: null, commencedDischarge: null, completedDischarge: null,
+          subLots: [], status: 'Initial Draft', remarks: '', revisionNote: '', createdBy: user.name, createdByUid: user.uid, createdAt, updatedAt: createdAt,
+          documents: [], timeline: [{ id: `act-${Date.now()}`, actor: user.name, at: createdAt, action: 'Langkah 1 disimpan' }],
+          archivedAt: null, archivedBy: null, archiveReason: null,
+        });
+        setShipmentId(id);
+        setSavedStep(1);
+        return id;
+      }
+      if (!shipmentId) { setError('Simpan langkah 1 terlebih dahulu.'); return null; }
+      const currentShipment = repository.get(shipmentId);
+      if (!currentShipment) { setError('Shipment yang disimpan tidak ditemukan.'); return null; }
+      const patch: Partial<Shipment> = step === 1
+        ? { fileNumber: draft.fileNumber, gar: Number(draft.gar) || 4000, origin: draft.origin, tugboat: draft.tugboat, barge: draft.barge, initialDraftStart: draft.initialStart }
+        : step === 2
+          ? {
+            finalDraftStart: draft.finalStart,
+            cargoLoadingPortKg: cargoLp.kg,
+            cargoDischargePortKg: cargo.kg,
+            cargoVarianceNote: cargoVariance.state === 'outside' ? draft.cargoVarianceNote.trim().slice(0, 300) : undefined,
+          }
+          : step === 3
+            ? { documents: draft.documents }
+            : step === 4
+              ? { commencedDischarge: draft.commenced, completedDischarge: draft.completed || null, subLots: draft.lots.map((lot, index) => ({ ...lot, tonnageKg: tonnageResults[index].kg ?? 0 })) }
+              : { remarks: draft.remarks };
+      await repository.update(shipmentId, patch, user.name);
+      if (STATUSES.indexOf(currentShipment.status) < STATUSES.indexOf(targetStatus)) {
+        await repository.changeStatus(shipmentId, targetStatus, user.name, step === 5 ? 'Shipment disubmit' : `Langkah ${step} disimpan`);
+      }
+      setSavedStep((current) => Math.max(current, step));
+      return shipmentId;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Shipment tidak dapat disimpan ke Firestore.');
+      return null;
+    } finally {
+      setSaving(false);
     }
-    if (!shipmentId) { setError('Simpan langkah 1 terlebih dahulu.'); return null; }
-    const currentShipment = repository.get(shipmentId);
-    if (!currentShipment) { setError('Shipment yang disimpan tidak ditemukan.'); return null; }
-    const patch: Partial<Shipment> = step === 1
-      ? { fileNumber: draft.fileNumber, gar: Number(draft.gar) || 4000, origin: draft.origin, tugboat: draft.tugboat, barge: draft.barge, initialDraftStart: draft.initialStart }
-      : step === 2
-        ? {
-          finalDraftStart: draft.finalStart,
-          cargoLoadingPortKg: cargoLp.kg,
-          cargoDischargePortKg: cargo.kg,
-          cargoVarianceNote: cargoVariance.state === 'outside' ? draft.cargoVarianceNote.trim().slice(0, 300) : undefined,
-        }
-        : step === 3
-          ? { documents: draft.documents }
-          : step === 4
-            ? { commencedDischarge: draft.commenced, completedDischarge: draft.completed || null, subLots: draft.lots.map((lot, index) => ({ ...lot, tonnageKg: tonnageResults[index].kg ?? 0 })) }
-            : { remarks: draft.remarks };
-    repository.update(shipmentId, patch, user.name);
-    if (STATUSES.indexOf(currentShipment.status) < STATUSES.indexOf(targetStatus)) {
-      repository.changeStatus(shipmentId, targetStatus, user.name, step === 5 ? 'Shipment disubmit' : `Langkah ${step} disimpan`);
-    }
-    setSavedStep((current) => Math.max(current, step));
-    return shipmentId;
   };
-  const next = (): void => {
-    const id = saveStep();
+  const next = async (): Promise<void> => {
+    const id = await saveStep();
     if (!id) return;
     setStep((value) => Math.min(5, value + 1));
   };
-  const saveAndClose = (): void => {
-    const id = saveStep();
+  const saveAndClose = async (): Promise<void> => {
+    const id = await saveStep();
     if (id) onSaved(id);
   };
-  const submit = (): void => { const id = saveStep(); if (id) onSaved(id); };
+  const submit = async (): Promise<void> => { const id = await saveStep(); if (id) onSaved(id); };
   const labels = ['Registrasi & Initial Draft','Final Draft & Cargo LP/DP','Upload Dokumen','Sampling & Sub Lot','Review & Submit'];
   return <>
     <div className="wizard-head">
@@ -250,10 +259,10 @@ export function ShipmentWizard({ user, shipment, onCancel, onSaved }: { user: Us
         {step > 1 && <button className="button secondary" onClick={() => setStep((value) => value - 1)}>Kembali</button>}
         {step < 5
           ? <>
-            <button className="button secondary" onClick={saveAndClose}>Simpan</button>
-            <button className="button primary" onClick={next}>Simpan & Lanjut <ChevronRight size={16} /></button>
+            <button className="button secondary" disabled={saving} onClick={() => void saveAndClose()}>{saving ? 'Menyimpan...' : 'Simpan'}</button>
+            <button className="button primary" disabled={saving} onClick={() => void next()}>{saving ? 'Menyimpan...' : <>Simpan & Lanjut <ChevronRight size={16} /></>}</button>
           </>
-          : <button className="button primary" onClick={submit}><Check size={16} /> Submit Complete Discharge</button>}
+          : <button className="button primary" disabled={saving} onClick={() => void submit()}><Check size={16} /> {saving ? 'Menyimpan...' : 'Submit Complete Discharge'}</button>}
       </div>
     </section>
   </>;
