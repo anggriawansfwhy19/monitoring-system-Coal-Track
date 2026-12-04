@@ -43,6 +43,7 @@ function App() {
       if (!active) return;
       if (!firebaseUser) {
         currentUser.current = null;
+        repository.setUserScope(null);
         setUser(null);
         setAuthReady(true);
         return;
@@ -51,9 +52,14 @@ function App() {
       try {
         const profile = await loadAuthorizedUser(firebaseUser);
         if (active) {
-          if (!currentUser.current || currentUser.current.uid !== profile.uid || currentUser.current.role !== profile.role) {
+          const accountChanged = !currentUser.current || currentUser.current.uid !== profile.uid;
+          if (accountChanged || currentUser.current?.role !== profile.role) {
             setPage(profile.role === 'admin' ? 'dashboard' : 'shipments');
             setSelectedId(null);
+          }
+          if (accountChanged) {
+            repository.setUserScope(profile.uid ?? profile.id);
+            setShipments(repository.list());
           }
           currentUser.current = profile;
           setUser(profile);
@@ -68,6 +74,7 @@ function App() {
             return;
           }
           currentUser.current = null;
+          repository.setUserScope(null);
           setUser(null);
           setAuthError(reason instanceof Error ? reason.message : 'Akun tidak memiliki akses yang sah.');
           setAuthReady(true);
@@ -83,6 +90,8 @@ function App() {
   }, []);
 
   const login = (selectedUser: User): void => {
+    repository.setUserScope(selectedUser.uid ?? selectedUser.id);
+    setShipments(repository.list());
     currentUser.current = selectedUser;
     setSelectedId(null);
     setPage(selectedUser.role === 'admin' ? 'dashboard' : 'shipments');
@@ -101,6 +110,7 @@ function App() {
     setSelectedId(null);
     setPage('dashboard');
     currentUser.current = null;
+    repository.setUserScope(null);
     setUser(null);
   };
   const navigate = (nextPage: string, id: string | null = null): void => {

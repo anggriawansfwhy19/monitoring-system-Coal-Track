@@ -66,7 +66,10 @@ export function Login({ onLogin, authError = '' }: { onLogin: (user: User) => vo
   return <main className="login-page">
     <div className="login-frame">
       <section className="login-brand-panel">
-        <div className="login-brand-mark"><img src="/Logo_Aplikasi_CoalTrack_Minimalis.png" alt="CoalTrack" /></div>
+        <div className="login-brand-lockup">
+          <div className="login-brand-mark"><img src="/logo-coaltrack-icon.png" alt="" /></div>
+          <div className="login-brand-wordmark"><strong>CoalTrack</strong><span>COAL SHIPMENT MONITORING</span></div>
+        </div>
         <p className="login-brand-eyebrow">PORTAL OPERASIONAL TERPADU</p>
         <h1>Monitoring shipment, lebih terarah.</h1>
         <p className="login-brand-description">Kelola pelaporan dan pantau perjalanan shipment coal dalam satu ruang kerja yang aman dan terhubung.</p>
@@ -146,7 +149,8 @@ export function Login({ onLogin, authError = '' }: { onLogin: (user: User) => vo
             <button type="button" onClick={() => changeMode('register')}>Daftar Surveyor <ArrowRight size={14} /></button>
           </> : <button type="button" onClick={() => changeMode('login')}><ArrowLeft size={14} /> Kembali ke login</button>}
         </div>
-        <p className="login-security"><ShieldCheck size={14} /> Role Admin dibatasi pada tiga NPP yang ditetapkan; pendaftaran umum hanya membuat akun Surveyor.</p>
+        <p className="login-security"><ShieldCheck size={14} /> Role Admin dibatasi pada NPP yang ditetapkan; pendaftaran umum hanya membuat akun Surveyor.</p>
+        <p className="login-storage-notice">Progress tersimpan di browser ini dan dipisah per akun. Data tidak tersinkron ke perangkat lain dan dapat hilang jika data browser dihapus.</p>
       </section>
     </div>
   </main>;

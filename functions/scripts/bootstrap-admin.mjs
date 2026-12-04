@@ -7,13 +7,13 @@ const npp = rawNpp?.trim().toUpperCase();
 const email = rawEmail?.trim().toLowerCase();
 const name = rawName?.trim();
 const projectId = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
-const adminNpps = new Set(['B827994', 'B827995', 'B827996']);
+const adminNpps = new Set(['B827994', 'B827995', 'B827996', 'ADM002']);
 const useEmulators = Boolean(
   process.env.FIREBASE_AUTH_EMULATOR_HOST && process.env.FIRESTORE_EMULATOR_HOST,
 );
 
 if (!npp || !adminNpps.has(npp) || !email || !name || !projectId) {
-  console.error('Set GOOGLE_CLOUD_PROJECT and use one of B827994, B827995, or B827996: npm run bootstrap:admin -- <NPP> <email> <name>');
+  console.error('Set GOOGLE_CLOUD_PROJECT and use one of B827994, B827995, B827996, or ADM002: npm run bootstrap:admin -- <NPP> <email> <name>');
   process.exitCode = 1;
 } else {
   const app = initializeApp({

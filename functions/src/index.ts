@@ -20,7 +20,7 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const REGION = 'asia-southeast2';
 const NPP_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,19}$/;
-const ADMIN_NPPS = new Set(['B827994', 'B827995', 'B827996']);
+const ADMIN_NPPS = new Set(['B827994', 'B827995', 'B827996', 'ADM002']);
 type EmployeeRole = 'ADMIN' | 'SURVEYOR';
 type EmployeeData = {
   npp: string;

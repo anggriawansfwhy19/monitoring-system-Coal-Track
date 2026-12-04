@@ -33,6 +33,14 @@ type SurveyorProfile = {
   email: string;
   role: 'surveyor';
 };
+type ManualAdminProfile = {
+  uid: string;
+  npp: string;
+  name: string;
+  email: string;
+  role: 'admin';
+  isActive: boolean;
+};
 type SurveyorDirectoryEntry = {
   uid: string;
   npp: string;
@@ -40,7 +48,7 @@ type SurveyorDirectoryEntry = {
   role: 'surveyor';
   isActive: boolean;
 };
-const ADMIN_NPPS = new Set(['B827994', 'B827995', 'B827996']);
+const ADMIN_NPPS = new Set(['B827994', 'B827995', 'B827996', 'ADM002']);
 const NPP_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,19}$/;
 let surveyorRegistrationPending = false;
 
@@ -61,11 +69,32 @@ export async function loadAuthorizedUser(firebaseUser: FirebaseUser): Promise<Us
   const { db: firestore } = requireFirebase();
   const profileSnapshot = await getDoc(doc(firestore, 'users', firebaseUser.uid));
   if (profileSnapshot.exists()) {
-    const profile = profileSnapshot.data() as SurveyorProfile;
+    const profileData = profileSnapshot.data();
+    if (profileData.role === 'admin') {
+      const profile = profileData as ManualAdminProfile;
+      if (
+        profile.uid !== firebaseUser.uid ||
+        typeof profile.npp !== 'string' ||
+        !ADMIN_NPPS.has(profile.npp) ||
+        typeof profile.name !== 'string' ||
+        profile.name.trim().length === 0 ||
+        profile.name.length > 120 ||
+        typeof profile.email !== 'string' ||
+        profile.email !== firebaseUser.email ||
+        profile.isActive !== true
+      ) {
+        throw new Error('Profil Admin tidak valid. Periksa users/{UID}: uid, npp yang diizinkan, name, email yang sama dengan Auth, role=admin, dan isActive=true.');
+      }
+      return { id: profile.npp, uid: firebaseUser.uid, name: profile.name, role: 'admin' };
+    }
+    if (profileData.role !== 'surveyor') {
+      throw new Error('Role users/{UID} tidak valid. Gunakan role=admin (huruf kecil) untuk Admin atau role=surveyor.');
+    }
+
+    const profile = profileData as SurveyorProfile;
     const directorySnapshot = await getDoc(doc(firestore, 'userDirectory', firebaseUser.uid));
     const directory = directorySnapshot.data() as SurveyorDirectoryEntry | undefined;
     if (
-      profile.role !== 'surveyor' ||
       typeof profile.npp !== 'string' ||
       !NPP_PATTERN.test(profile.npp) ||
       typeof profile.name !== 'string' ||

@@ -192,4 +192,22 @@ describe('LocalStorageShipmentRepository admin edits and archive', () => {
     expect(repository.list()).toHaveLength(seedShipments.length);
     expect(repository.list()[0].id).toBe(seedShipments[0].id);
   });
+
+  it('keeps each account progress after logout and prevents another account from seeing it', () => {
+    const storage = createStorage([shipment({ id: 'legacy-progress' })]);
+    vi.stubGlobal('localStorage', storage);
+    repository = new LocalStorageShipmentRepository();
+
+    repository.setUserScope('uid-surveyor-a');
+    expect(repository.get('legacy-progress')).toBeDefined();
+    repository.create(shipment({ id: 'surveyor-a-progress' }));
+
+    repository.setUserScope(null);
+    repository.setUserScope('uid-surveyor-b');
+    expect(repository.get('surveyor-a-progress')).toBeUndefined();
+    expect(repository.get('legacy-progress')).toBeUndefined();
+
+    repository.setUserScope('uid-surveyor-a');
+    expect(repository.get('surveyor-a-progress')).toBeDefined();
+  });
 });

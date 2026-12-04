@@ -5,6 +5,7 @@ import { buildEditTimelineText } from '@/lib/timelineText';
 import type { Activity, Document, Shipment, ShipmentEditPatch, ShipmentRepository, Status, User } from '@/types';
 
 const KEY = 'coaltrack-kai-2026-shipments';
+const LEGACY_OWNER_KEY = `${KEY}:legacy-owner`;
 const clone = (items: Shipment[]): Shipment[] => JSON.parse(JSON.stringify(items)) as Shipment[];
 
 const EDITABLE_FIELD_KEYS: Array<keyof ShipmentEditPatch> = [
@@ -63,8 +64,29 @@ function preserveStoredActualSamples(previous: Shipment, nextLots: Shipment['sub
 }
 
 export class LocalStorageShipmentRepository implements ShipmentRepository {
+  private userId: string | null = null;
+
+  setUserScope(userId: string | null): void {
+    this.userId = userId;
+  }
+
+  private storageKey(): string {
+    return this.userId ? `${KEY}:user:${encodeURIComponent(this.userId)}` : KEY;
+  }
+
   private read(): Shipment[] {
-    const raw = localStorage.getItem(KEY);
+    const storageKey = this.storageKey();
+    let raw = localStorage.getItem(storageKey);
+    if (!raw && this.userId) {
+      const legacyRaw = localStorage.getItem(KEY);
+      const legacyOwner = localStorage.getItem(LEGACY_OWNER_KEY);
+      // The old global key had no owner, so migrate it to only the first account.
+      if (legacyRaw && (!legacyOwner || legacyOwner === this.userId)) {
+        raw = legacyRaw;
+        localStorage.setItem(storageKey, legacyRaw);
+        if (!legacyOwner) localStorage.setItem(LEGACY_OWNER_KEY, this.userId);
+      }
+    }
     const items = raw ? JSON.parse(raw) as Shipment[] : clone(seed as Shipment[]);
     const normalized = items.map((shipment) => {
       const initialDraftStart = shipment.initialDraftStart || shipment.initialDraftEnd || null;
@@ -93,7 +115,7 @@ export class LocalStorageShipmentRepository implements ShipmentRepository {
     if (raw && JSON.stringify(normalized) !== JSON.stringify(items)) this.write(normalized);
     return normalized;
   }
-  private write(items: Shipment[]): void { localStorage.setItem(KEY, JSON.stringify(items)); }
+  private write(items: Shipment[]): void { localStorage.setItem(this.storageKey(), JSON.stringify(items)); }
   list(): Shipment[] { return this.read().filter((shipment) => !shipment.archivedAt); }
   listArchived(): Shipment[] { return this.read().filter((shipment) => Boolean(shipment.archivedAt)); }
   get(id: string): Shipment | undefined { return this.list().find((shipment) => shipment.id === id); }
@@ -192,7 +214,7 @@ export class LocalStorageShipmentRepository implements ShipmentRepository {
     const activity = createActivity(actor, action);
     this.update(id, { status, timeline: [...shipment.timeline, activity] });
   }
-  reset(): void { localStorage.setItem(KEY, JSON.stringify(clone(seed as Shipment[]))); }
+  reset(): void { localStorage.setItem(this.storageKey(), JSON.stringify(clone(seed as Shipment[]))); }
 }
 
 export const repository = new LocalStorageShipmentRepository();
