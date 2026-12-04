@@ -14,7 +14,7 @@ import { ShipmentEditor } from '@/pages/ShipmentEditor';
 import { SurveyorHome } from '@/pages/SurveyorHome';
 import { UserManagement } from '@/pages/UserManagement';
 import { canAccessPage, canAccessShipment } from '@/lib/accessControl';
-import { loadAuthorizedUser } from '@/services/auth';
+import { isSurveyorRegistrationPending, loadAuthorizedUser } from '@/services/auth';
 import { auth, isFirebaseConfigured } from '@/services/firebase';
 
 const Dashboard = lazy(() => import('@/pages/Dashboard').then(({ Dashboard: component }) => ({ default: component })));
@@ -62,6 +62,11 @@ function App() {
         }
       } catch (reason) {
         if (active) {
+          if (isSurveyorRegistrationPending()) {
+            setAuthError('');
+            setAuthReady(true);
+            return;
+          }
           currentUser.current = null;
           setUser(null);
           setAuthError(reason instanceof Error ? reason.message : 'Akun tidak memiliki akses yang sah.');

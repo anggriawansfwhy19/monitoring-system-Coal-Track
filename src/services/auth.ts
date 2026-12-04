@@ -1,33 +1,89 @@
-import { httpsCallable } from 'firebase/functions';
-import { doc, getDoc } from 'firebase/firestore';
-import { signInWithEmailAndPassword, type User as FirebaseUser } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  deleteUser,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+  type User as FirebaseUser,
+} from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  runTransaction,
+  updateDoc,
+} from 'firebase/firestore';
 import type { Role, User } from '@/types';
-import { auth, db, functions } from '@/services/firebase';
+import { auth, db } from '@/services/firebase';
 
 type FirebaseRole = 'ADMIN' | 'SURVEYOR';
-type Employee = { npp: string; name: string; role: FirebaseRole; isActive: boolean; activationStatus: string; uid: string };
+type LegacyEmployee = {
+  npp: string;
+  name: string;
+  role: FirebaseRole;
+  isActive: boolean;
+  activationStatus: string;
+  uid: string;
+};
+type SurveyorProfile = {
+  npp: string;
+  name: string;
+  email: string;
+  role: 'surveyor';
+};
+type SurveyorDirectoryEntry = {
+  uid: string;
+  npp: string;
+  name: string;
+  role: 'surveyor';
+  isActive: boolean;
+};
 const ADMIN_NPPS = new Set(['B827994', 'B827995', 'B827996']);
+const NPP_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,19}$/;
+let surveyorRegistrationPending = false;
+
+export function isSurveyorRegistrationPending(): boolean {
+  return surveyorRegistrationPending;
+}
 
 function requireFirebase() {
-  if (!auth || !db || !functions) throw new Error('Firebase belum dikonfigurasi. Lengkapi environment variables terlebih dahulu.');
-  return { auth, db, functions };
+  if (!auth || !db) throw new Error('Firebase belum dikonfigurasi. Lengkapi environment variables terlebih dahulu.');
+  return { auth, db };
 }
 
 function toAppRole(role: FirebaseRole): Role {
   return role === 'ADMIN' ? 'admin' : 'surveyor';
 }
 
-async function signInFromCallable(
-  firebaseAuth: NonNullable<typeof auth>,
-  result: { email?: string },
-  password: string,
-) {
-  if (!result.email) throw new Error('Layanan autentikasi tidak mengembalikan email akun.');
-  return signInWithEmailAndPassword(firebaseAuth, result.email, password);
-}
-
 export async function loadAuthorizedUser(firebaseUser: FirebaseUser): Promise<User> {
   const { db: firestore } = requireFirebase();
+  const profileSnapshot = await getDoc(doc(firestore, 'users', firebaseUser.uid));
+  if (profileSnapshot.exists()) {
+    const profile = profileSnapshot.data() as SurveyorProfile;
+    const directorySnapshot = await getDoc(doc(firestore, 'userDirectory', firebaseUser.uid));
+    const directory = directorySnapshot.data() as SurveyorDirectoryEntry | undefined;
+    if (
+      profile.role !== 'surveyor' ||
+      typeof profile.npp !== 'string' ||
+      !NPP_PATTERN.test(profile.npp) ||
+      typeof profile.name !== 'string' ||
+      typeof profile.email !== 'string' ||
+      profile.email !== firebaseUser.email ||
+      !directorySnapshot.exists() ||
+      !directory ||
+      directory.uid !== firebaseUser.uid ||
+      directory.npp !== profile.npp ||
+      directory.name !== profile.name ||
+      directory.role !== profile.role ||
+      directory.isActive !== true
+    ) {
+      throw new Error('Profil Surveyor tidak valid atau akun tidak aktif. Silakan hubungi Admin.');
+    }
+    return { id: profile.npp, uid: firebaseUser.uid, name: profile.name, role: 'surveyor' };
+  }
+
   const token = await firebaseUser.getIdTokenResult();
   const npp = token.claims.npp;
   const tokenRole = token.claims.role;
@@ -39,7 +95,7 @@ export async function loadAuthorizedUser(firebaseUser: FirebaseUser): Promise<Us
   }
 
   const employeeSnapshot = await getDoc(doc(firestore, 'employees', npp));
-  const employee = employeeSnapshot.data() as Employee | undefined;
+  const employee = employeeSnapshot.data() as LegacyEmployee | undefined;
   if (
     !employeeSnapshot.exists() ||
     !employee ||
@@ -49,35 +105,24 @@ export async function loadAuthorizedUser(firebaseUser: FirebaseUser): Promise<Us
     employee.activationStatus !== 'active' ||
     employee.role !== tokenRole
   ) {
-    throw new Error('Akun tidak aktif atau hak akses telah berubah. Silakan hubungi Admin.');
+    throw new Error('Akun tidak aktif atau hak akses tidak berlaku. Silakan hubungi Admin.');
   }
   return { id: npp, uid: firebaseUser.uid, name: employee.name, role: toAppRole(employee.role) };
 }
 
-export async function signInWithNpp(
-  npp: string,
+export async function signInWithEmail(
+  email: string,
   password: string,
   expectedRole: FirebaseRole,
 ): Promise<User> {
-  const { auth: firebaseAuth, functions: cloudFunctions } = requireFirebase();
-  const signIn = httpsCallable<
-    { npp: string; password: string; expectedRole: FirebaseRole },
-    { email: string }
-  >(cloudFunctions, 'signInWithNpp');
-  const result = await signIn({ npp: npp.trim().toUpperCase(), password, expectedRole });
-  const credential = await signInFromCallable(firebaseAuth, result.data, password);
-  return loadAuthorizedUser(credential.user);
-}
-
-export async function activateEmployee(npp: string, activationCode: string, password: string): Promise<User> {
-  const { auth: firebaseAuth, functions: cloudFunctions } = requireFirebase();
-  const activate = httpsCallable<
-    { npp: string; activationCode: string; password: string },
-    { email: string }
-  >(cloudFunctions, 'activateEmployee');
-  const result = await activate({ npp: npp.trim().toUpperCase(), activationCode: activationCode.trim(), password });
-  const credential = await signInFromCallable(firebaseAuth, result.data, password);
-  return loadAuthorizedUser(credential.user);
+  const { auth: firebaseAuth } = requireFirebase();
+  const credential = await signInWithEmailAndPassword(firebaseAuth, email.trim().toLowerCase(), password);
+  const user = await loadAuthorizedUser(credential.user);
+  if (user.role !== toAppRole(expectedRole)) {
+    await signOut(firebaseAuth);
+    throw new Error(`Akun ini bukan akun ${expectedRole === 'ADMIN' ? 'Admin' : 'Surveyor'}.`);
+  }
+  return user;
 }
 
 export async function registerSurveyor(input: {
@@ -86,53 +131,77 @@ export async function registerSurveyor(input: {
   email: string;
   password: string;
 }): Promise<User> {
-  const { auth: firebaseAuth, functions: cloudFunctions } = requireFirebase();
-  const register = httpsCallable<typeof input, { email: string }>(cloudFunctions, 'registerSurveyor');
-  const result = await register({
-    ...input,
-    npp: input.npp.trim().toUpperCase(),
-    name: input.name.trim(),
-    email: input.email.trim().toLowerCase(),
-  });
-  const credential = await signInFromCallable(firebaseAuth, result.data, input.password);
-  return loadAuthorizedUser(credential.user);
+  const { auth: firebaseAuth, db: firestore } = requireFirebase();
+  const npp = input.npp.trim().toUpperCase();
+  const name = input.name.trim();
+  const email = input.email.trim().toLowerCase();
+  if (!NPP_PATTERN.test(npp)) throw new Error('Format NPP tidak valid.');
+  if (ADMIN_NPPS.has(npp)) throw new Error('NPP tersebut hanya dapat digunakan oleh akun Admin.');
+  if (!name || name.length > 120) throw new Error('Nama wajib diisi dan maksimal 120 karakter.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Error('Email tidak valid.');
+  if (input.password.length < 10 || input.password.length > 128) {
+    throw new Error('Password harus terdiri dari 10 sampai 128 karakter.');
+  }
+
+  surveyorRegistrationPending = true;
+  try {
+    const credential = await createUserWithEmailAndPassword(firebaseAuth, email, input.password);
+    try {
+      await updateProfile(credential.user, { displayName: name });
+      await runTransaction(firestore, async (transaction) => {
+        const nppIndexRef = doc(firestore, 'nppIndex', npp);
+        const existingIndex = await transaction.get(nppIndexRef);
+        if (existingIndex.exists()) throw new Error('NPP sudah terdaftar. Silakan masuk atau hubungi Admin.');
+
+        transaction.set(doc(firestore, 'users', credential.user.uid), {
+          name,
+          email,
+          npp,
+          role: 'surveyor',
+        });
+        transaction.set(doc(firestore, 'userDirectory', credential.user.uid), {
+          uid: credential.user.uid,
+          name,
+          npp,
+          role: 'surveyor',
+          isActive: true,
+        });
+        transaction.set(nppIndexRef, { uid: credential.user.uid });
+      });
+    } catch (error) {
+      try {
+        await deleteUser(credential.user);
+      } catch (cleanupError) {
+        throw new Error(
+          `Profil gagal disimpan dan akun autentikasi tidak dapat dibersihkan. Hubungi Admin sebelum mencoba kembali. ${cleanupError instanceof Error ? cleanupError.message : ''}`,
+        );
+      }
+      throw error;
+    }
+
+    return loadAuthorizedUser(credential.user);
+  } finally {
+    surveyorRegistrationPending = false;
+  }
 }
 
-export async function requestPasswordReset(npp: string): Promise<void> {
-  const { functions: cloudFunctions } = requireFirebase();
-  const reset = httpsCallable<{ npp: string }, { accepted: boolean }>(cloudFunctions, 'requestPasswordReset');
-  await reset({ npp: npp.trim().toUpperCase() });
+export async function requestPasswordReset(email: string): Promise<void> {
+  const { auth: firebaseAuth } = requireFirebase();
+  await sendPasswordResetEmail(firebaseAuth, email.trim().toLowerCase());
 }
 
-export type EmployeeRecord = {
-  npp: string;
-  name: string;
-  email: string;
-  role: FirebaseRole;
-  isActive: boolean;
-  activationStatus: 'pending' | 'active' | 'disabled';
-};
+export type SurveyorRecord = SurveyorDirectoryEntry;
 
-export async function listEmployees(): Promise<EmployeeRecord[]> {
-  const { functions: cloudFunctions } = requireFirebase();
-  const list = httpsCallable<void, { employees: EmployeeRecord[] }>(cloudFunctions, 'listEmployees');
-  return (await list()).data.employees;
+export async function listSurveyors(): Promise<SurveyorRecord[]> {
+  const { db: firestore } = requireFirebase();
+  const snapshot = await getDocs(collection(firestore, 'userDirectory'));
+  return snapshot.docs.map((userDoc) => ({
+    ...(userDoc.data() as SurveyorDirectoryEntry),
+    uid: userDoc.id,
+  }));
 }
 
-export async function createEmployee(input: Omit<EmployeeRecord, 'isActive' | 'activationStatus'>): Promise<string> {
-  const { functions: cloudFunctions } = requireFirebase();
-  const create = httpsCallable<typeof input, { activationCode: string }>(cloudFunctions, 'createEmployee');
-  return (await create(input)).data.activationCode;
-}
-
-export async function updateEmployee(
-  npp: string,
-  updates: { role?: FirebaseRole; isActive?: boolean },
-): Promise<void> {
-  const { functions: cloudFunctions } = requireFirebase();
-  const update = httpsCallable<{ npp: string; updates: typeof updates }, { updated: boolean }>(
-    cloudFunctions,
-    'updateEmployee',
-  );
-  await update({ npp, updates });
+export async function setSurveyorActive(uid: string, isActive: boolean): Promise<void> {
+  const { db: firestore } = requireFirebase();
+  await updateDoc(doc(firestore, 'userDirectory', uid), { isActive });
 }

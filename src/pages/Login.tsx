@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, KeyRound, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 import { APP_NAME } from '@/config/app';
-import { registerSurveyor, requestPasswordReset, signInWithNpp } from '@/services/auth';
+import { registerSurveyor, requestPasswordReset, signInWithEmail } from '@/services/auth';
 import { isFirebaseConfigured } from '@/services/firebase';
 import type { User } from '@/types';
 
@@ -31,21 +31,21 @@ export function Login({ onLogin, authError = '' }: { onLogin: (user: User) => vo
     setError('');
     setMessage('');
     if (!isFirebaseConfigured) {
-      setError('Firebase belum dikonfigurasi. Lengkapi environment variables dan pastikan Cloud Functions tersedia.');
+      setError('Firebase belum dikonfigurasi. Lengkapi environment variables terlebih dahulu.');
       return;
     }
 
     setBusy(true);
     try {
       if (mode === 'login') {
-        onLogin(await signInWithNpp(npp, password, loginRole));
+        onLogin(await signInWithEmail(email, password, loginRole));
       } else if (mode === 'register') {
         if (password !== confirmPassword) throw new Error('Konfirmasi password tidak sama.');
         if (password.length < 10) throw new Error('Password minimal 10 karakter.');
         onLogin(await registerSurveyor({ npp, name, email, password }));
       } else {
-        await requestPasswordReset(npp);
-        setMessage('Jika NPP terdaftar dan akun aktif, tautan reset akan dikirim ke email pegawai yang tercatat.');
+        await requestPasswordReset(email);
+        setMessage('Jika email terdaftar, tautan reset password akan dikirim.');
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Permintaan tidak dapat diproses. Silakan coba kembali.');
@@ -58,10 +58,10 @@ export function Login({ onLogin, authError = '' }: { onLogin: (user: User) => vo
     ? loginRole === 'ADMIN' ? 'Login Admin' : 'Login Surveyor'
     : mode === 'register' ? 'Daftar akun Surveyor' : 'Atur ulang password';
   const description = mode === 'login'
-    ? 'Masuk menggunakan NPP dan password akun CoalTrack.'
+    ? 'Masuk menggunakan email dan password akun CoalTrack.'
     : mode === 'register'
-      ? 'Buat akun Surveyor. Role Surveyor ditetapkan otomatis oleh server.'
-      : 'Tautan pengaturan password dikirim ke email pegawai yang terdaftar.';
+      ? 'Buat akun Surveyor. Role Surveyor ditetapkan oleh aturan keamanan Firestore.'
+      : 'Masukkan email akun untuk menerima tautan pengaturan password.';
 
   return <main className="login-page">
     <div className="login-frame">
@@ -70,7 +70,7 @@ export function Login({ onLogin, authError = '' }: { onLogin: (user: User) => vo
         <p className="login-brand-eyebrow">PORTAL OPERASIONAL TERPADU</p>
         <h1>Monitoring shipment, lebih terarah.</h1>
         <p className="login-brand-description">Kelola pelaporan dan pantau perjalanan shipment coal dalam satu ruang kerja yang aman dan terhubung.</p>
-        <div className="login-trust"><ShieldCheck size={18} /><span>Akses pegawai dengan hak yang ditentukan server</span></div>
+        <div className="login-trust"><ShieldCheck size={18} /><span>Akses pegawai dengan hak yang dibatasi aturan Firestore</span></div>
         <div className="login-brand-footer">{APP_NAME}</div>
       </section>
 
@@ -90,19 +90,19 @@ export function Login({ onLogin, authError = '' }: { onLogin: (user: User) => vo
           {mode === 'register' && <>
             <label htmlFor="register-name">Nama lengkap</label>
             <input id="register-name" autoComplete="name" maxLength={120} placeholder="Masukkan nama lengkap" value={name} onChange={(event) => setName(event.target.value)} required />
-            <label htmlFor="register-email">Email</label>
-            <input id="register-email" type="email" autoComplete="email" maxLength={254} placeholder="nama@email.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
+            <label htmlFor="register-npp">NPP</label>
+            <input id="register-npp" autoComplete="off" maxLength={20} placeholder="Masukkan NPP" value={npp} onChange={(event) => setNpp(event.target.value.toUpperCase())} required />
           </>}
 
-          <label htmlFor="login-npp">NPP</label>
+          <label htmlFor={mode === 'register' ? 'register-email' : 'login-email'}>Email</label>
           <input
-            id="login-npp"
-            autoComplete="username"
-            inputMode="text"
-            maxLength={20}
-            placeholder="Masukkan NPP"
-            value={npp}
-            onChange={(event) => setNpp(event.target.value.toUpperCase())}
+            id={mode === 'register' ? 'register-email' : 'login-email'}
+            type="email"
+            autoComplete="email"
+            maxLength={254}
+            placeholder="nama@email.com"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
             required
           />
 

@@ -4,41 +4,40 @@ Antarmuka untuk pelaporan dan monitoring shipment coal. Data awal berisi 387 bar
 
 ## Menjalankan aplikasi lokal
 
-Untuk mencoba login/aktivasi tanpa mengirim permintaan ke project Firebase produksi, pasang Java 21 atau lebih baru, lalu jalankan emulator dengan project demo:
+Untuk mencoba autentikasi dan profil tanpa mengirim permintaan ke project Firebase produksi, pasang Java 21 atau lebih baru, lalu jalankan emulator Auth dan Firestore dengan project demo:
 
 ```bash
 Copy-Item .env.emulator.example .env.development.local
-Copy-Item functions\.env.emulator.example functions\.env.local
-npm --prefix functions install
 npm run emulators
 ```
 
-Perintah `npm run emulators` mengompilasi Cloud Functions dahulu, lalu menjalankan emulator. Jalankan di terminal pertama dan biarkan tetap aktif. Pastikan `java -version` berhasil; jika baru memasang JDK, buka terminal baru. Di terminal kedua:
+Perintah `npm run emulators` hanya menjalankan emulator Authentication dan Firestore; frontend tidak memanggil Cloud Functions. Jalankan di terminal pertama dan biarkan tetap aktif. Pastikan `java -version` berhasil; jika baru memasang JDK, buka terminal baru. Di terminal kedua:
 
 ```bash
 npm run dev
 ```
 
-Workspace ini sudah memiliki file `.env.development.local` dan `functions/.env.local` berisi konfigurasi demo lokal; keduanya diabaikan Git. Emulator UI tersedia di `http://127.0.0.1:4000`. Buat akun Admin di tab Authentication pada Emulator UI, lalu dari terminal ketiga jalankan bootstrap untuk salah satu dari tiga NPP Admin dari folder `functions`:
+Emulator UI tersedia di `http://127.0.0.1:4000`. Pendaftaran Surveyor memakai email/password, membuat profil Firestore sendiri, dan menetapkan role tetap `surveyor`. NPP `B827994`, `B827995`, dan `B827996` dicadangkan untuk Admin. Untuk pengujian fitur Admin, buat akun Auth melalui Emulator UI, lalu dari terminal ketiga pasang dependencies Functions (hanya untuk skrip bootstrap Admin tepercaya, bukan Cloud Functions) dan siapkan salah satu dari tiga NPP Admin:
 
 ```powershell
+Set-Location functions
+npm install
 $env:GOOGLE_CLOUD_PROJECT="demo-coaltrack-system"
 $env:FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"
 $env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"
 npm run bootstrap:admin -- B827994 admin@local.test "Admin CoalTrack"
 ```
 
-Gunakan NPP yang sama, email Admin yang dibuat di Emulator UI, dan password yang ditetapkan di sana untuk login. Untuk menguji pendaftaran tanpa aktivasi, buka **Daftar Surveyor**; server akan langsung membuat akun Auth dan profil Firestore dengan role SURVEYOR. NPP `B827994`, `B827995`, dan `B827996` dicadangkan untuk Admin dan tidak bisa didaftarkan melalui formulir umum. Data emulator terpisah dari Firebase Console dan akan hilang jika emulator dijalankan ulang tanpa persistence. Jika `java -version` belum berhasil, emulator belum dapat dimulai. Jangan mengisi kredensial project produksi pada file konfigurasi demo ini.
+Gunakan email dan password Admin yang dibuat di Emulator UI untuk login. Pendaftaran Surveyor dan reset password memakai Firebase Client SDK. Data emulator terpisah dari Firebase Console dan akan hilang jika emulator dijalankan ulang tanpa persistence. Jika `java -version` belum berhasil, emulator belum dapat dimulai. Jangan mengisi kredensial project produksi pada file konfigurasi demo ini.
 
 ## Firebase Authentication dan Firestore
 
-1. Buat satu project Firebase, aktifkan **Authentication > Email/Password**, buat database Cloud Firestore, dan daftarkan aplikasi Web. Deploy Cloud Functions memerlukan project pada paket **Blaze**. Email pegawai digunakan sebagai alamat akun Firebase dan tujuan email reset password; pegawai tetap login hanya dengan NPP dan password.
-2. Salin `.firebaserc.example` menjadi `.firebaserc`, lalu isi project ID yang benar. Isi `.env` dari `.env.example` dengan Firebase Web config; frontend dan Cloud Functions memakai region `asia-southeast2`. `VITE_USE_FIREBASE_EMULATORS` harus `false` untuk project Firebase sebenarnya.
-3. Siapkan Functions: `Copy-Item functions\.env.example functions\.env`, isi `IDENTITY_TOOLKIT_API_KEY`, lalu jalankan `npm install` pada folder `functions`. Jangan gunakan nama env berawalan `FIREBASE_`; awalan tersebut dicadangkan Firebase.
-4. Buat akun Auth untuk pegawai Admin melalui Firebase Console. Dari folder `functions`, siapkan Application Default Credentials (mis. `gcloud auth application-default login`), set `GOOGLE_CLOUD_PROJECT`, lalu jalankan `npm run bootstrap:admin -- <NPP> <email> "<nama>"` untuk salah satu NPP `B827994`, `B827995`, atau `B827996`. Perintah tepercaya ini memberikan custom claim ADMIN dan membuat profil pegawai. Akun untuk NPP Admin lainnya disiapkan dengan cara yang sama; pendaftaran umum tidak dapat mengklaim role Admin hanya dengan mengetahui NPP. Batasi kredensial Google Cloud administrator pada mesin/operator tepercaya; jangan simpan service-account JSON di frontend atau repository.
-5. Dari root project jalankan `firebase deploy --only firestore:rules,functions` (Firebase CLI harus tersedia). Setelah itu jalankan `npm run dev`. Admin dapat mengelola akun melalui **Manajemen Pengguna**. Pendaftaran publik hanya membuat akun SURVEYOR dan role ditetapkan server.
+1. Buat satu project Firebase, aktifkan **Authentication > Email/Password**, buat database Cloud Firestore, dan daftarkan aplikasi Web. Alur autentikasi dan profil aplikasi memakai Firebase Client SDK dan tidak memerlukan Cloud Functions atau paket Blaze.
+2. Salin `.firebaserc.example` menjadi `.firebaserc`, lalu isi project ID yang benar. Isi `.env` dari `.env.example` dengan Firebase Web config; `VITE_USE_FIREBASE_EMULATORS` harus `false` untuk project Firebase sebenarnya.
+3. Buat akun Auth untuk pegawai Admin melalui Firebase Console. Dari folder `functions`, siapkan Application Default Credentials (mis. `gcloud auth application-default login`), set `GOOGLE_CLOUD_PROJECT`, lalu jalankan `npm run bootstrap:admin -- <NPP> <email> "<nama>"` untuk salah satu NPP `B827994`, `B827995`, atau `B827996`. Skrip tepercaya ini memberikan custom claim ADMIN dan membuat profil pegawai; ia menggunakan Admin SDK, bukan Cloud Functions. Akun Admin lainnya disiapkan dengan cara yang sama. Batasi kredensial Google Cloud administrator pada mesin/operator tepercaya; jangan simpan service-account JSON di frontend atau repository.
+4. Dari root project jalankan `firebase deploy --only firestore:rules` (Firebase CLI harus tersedia), lalu `npm run dev`. Admin dapat melihat direktori Surveyor dan mengatur status akses melalui **Manajemen Pengguna**. Pendaftaran umum hanya dapat membuat role `surveyor`; role Admin tidak dapat ditetapkan dari browser.
 
-Jika project belum menggunakan paket Blaze, Functions tidak dapat di-deploy ke Firebase; gunakan emulator lokal untuk mencoba alur login dan aktivasi. Rules Firestore dapat di-deploy terpisah, tetapi deployment rules tidak membuat Cloud Functions tersedia. Jangan memakai konfigurasi demo emulator untuk produksi.
+Email digunakan untuk login dan reset password; NPP dimasukkan saat pendaftaran dan dijaga unik oleh aturan Firestore. Tambahkan domain production ke **Authentication > Settings > Authorized domains**. Jangan memakai konfigurasi demo emulator untuk produksi.
 
 ## Hosting frontend di Vercel
 
@@ -52,13 +51,13 @@ Impor repository ini di Vercel dengan root directory repository, framework prese
 
 Tambahkan domain production Vercel ke **Firebase Authentication > Settings > Authorized domains**, lalu redeploy frontend setelah mengubah environment variables. Jangan arahkan frontend production ke `127.0.0.1` atau mengaktifkan emulator.
 
-Vercel hanya menjalankan frontend. Authentication, Firestore, dan Cloud Functions production berjalan di Firebase; deploy rules dan functions secara terpisah mengikuti langkah di atas. Emulator hanya diperlukan untuk development lokal dan tidak perlu dijalankan 24/7. Akun emulator juga terpisah dari akun project Firebase production.
+Vercel hanya menjalankan frontend. Firebase Authentication dan Firestore menyediakan layanan backend yang digunakan aplikasi; deploy Firestore Rules terpisah mengikuti langkah di atas. Emulator hanya diperlukan untuk development lokal dan tidak perlu dijalankan 24/7. Akun emulator juga terpisah dari akun project Firebase production.
 
-Pastikan Firebase production sudah dikonfigurasi dan Cloud Functions berhasil di-deploy sebelum membuka pendaftaran production. Catatan: konfigurasi hosting ini tidak memindahkan penyimpanan shipment dari `localStorage` ke Firestore; lihat batasan penyimpanan di bawah sebelum menggunakan aplikasi untuk operasional.
+Pastikan Email/Password, domain production, dan Firestore Rules sudah dikonfigurasi sebelum membuka pendaftaran production. Catatan: konfigurasi hosting ini tidak memindahkan penyimpanan shipment dari `localStorage` ke Firestore; lihat batasan penyimpanan di bawah sebelum menggunakan aplikasi untuk operasional.
 
-Fungsi server memvalidasi NPP, password, role, dan status akun. NPP dipetakan ke email Auth hanya di Cloud Functions; password dikelola Firebase Authentication. Role custom claims dan profil Firestore ditetapkan server, bukan input pengguna. Profil pegawai tidak dapat ditulis langsung dari browser, dan Firestore Rules memeriksa identitas, role, status aktif, serta NPP Admin yang diizinkan.
+Pendaftaran menggunakan `createUserWithEmailAndPassword` dan `updateProfile`, lalu menyimpan profil privat pada `users/{uid}`. Profil berisi nama, email, NPP, dan role; hanya pemilik yang dapat membacanya. Direktori admin terpisah tidak menyimpan email, sedangkan Rules mengunci role ke `surveyor`, membatasi NPP Admin, dan menjaga keunikan NPP.
 
-Pendaftaran Surveyor saat ini terbuka untuk umum dan tidak membuktikan bahwa pendaftar adalah pegawai atau pemilik NPP yang dimasukkan. Jangan gunakan akun hasil pendaftaran terbuka sebagai verifikasi identitas pegawai atau untuk membuka data sensitif; sebelum produksi yang membatasi akses pegawai, aktifkan verifikasi email kantor/daftar pegawai yang disetujui Admin.
+Pendaftaran Surveyor terbuka untuk umum dan tidak membuktikan bahwa pendaftar adalah pegawai atau pemilik NPP yang dimasukkan. Jangan gunakan akun hasil pendaftaran terbuka sebagai verifikasi identitas pegawai atau untuk membuka data sensitif; sebelum produksi yang membatasi akses pegawai, aktifkan verifikasi email kantor/daftar pegawai yang disetujui Admin.
 
 ### Batas penyimpanan shipment saat ini
 

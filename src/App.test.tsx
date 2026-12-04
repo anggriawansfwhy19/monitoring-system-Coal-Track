@@ -24,7 +24,7 @@ afterEach(() => {
 
 describe('authentication gate', () => {
   it('does not expose a dashboard or offer demo access on the login screen', () => {
-    expect(container.querySelector('input#login-npp')).not.toBeNull();
+    expect(container.querySelector('input#login-email')).not.toBeNull();
     expect(container.querySelector('.app-shell')).toBeNull();
     expect(container.textContent).not.toContain('Autentikasi belum aktif.');
     expect(container.querySelector<HTMLButtonElement>('.login-submit')?.disabled).toBe(false);

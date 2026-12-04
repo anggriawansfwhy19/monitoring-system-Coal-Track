@@ -234,11 +234,7 @@ export const activateEmployee = onCall({ region: REGION, maxInstances: 20 }, asy
   }
 });
 
-export const registerSurveyor = onCall({
-  region: REGION,
-  maxInstances: 20,
-  cors: ['https://coal-shipment-tracker-monitor.vercel.app'],
-}, async (request) => {
+export const registerSurveyor = onCall({ region: REGION, maxInstances: 20 }, async (request) => {
   const data = record(request.data);
   const npp = nppValue(data.npp);
   if (ADMIN_NPPS.has(npp)) {

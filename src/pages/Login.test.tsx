@@ -21,9 +21,9 @@ afterEach(() => {
 });
 
 describe('employee login page', () => {
-  it('offers separate Admin and Surveyor login modes without client-controlled role selection', () => {
-    expect(container.textContent).toContain('Masuk menggunakan NPP dan password akun CoalTrack.');
-    expect(container.querySelector('input#login-npp')).not.toBeNull();
+  it('offers separate Admin and Surveyor login modes using Firebase email authentication', () => {
+    expect(container.textContent).toContain('Masuk menggunakan email dan password akun CoalTrack.');
+    expect(container.querySelector('input#login-email')).not.toBeNull();
     expect(container.querySelector('input#login-password')).not.toBeNull();
     expect(container.textContent).toContain('Login Admin');
     expect(container.textContent).toContain('Login Surveyor');
@@ -31,7 +31,7 @@ describe('employee login page', () => {
     expect(container.querySelector('select')).toBeNull();
   });
 
-  it('offers public registration only for Surveyor accounts without activation codes', () => {
+  it('offers public Surveyor registration without activation codes', () => {
     const registerLink = [...container.querySelectorAll('button')]
       .find((button) => button.textContent?.includes('Daftar Surveyor'));
     expect(registerLink).toBeDefined();
@@ -39,8 +39,9 @@ describe('employee login page', () => {
 
     expect(container.querySelector('input#register-name')).not.toBeNull();
     expect(container.querySelector('input#register-email')).not.toBeNull();
+    expect(container.querySelector('input#register-npp')).not.toBeNull();
     expect(container.querySelector('input#activation-code')).toBeNull();
-    expect(container.textContent).toContain('Role Surveyor ditetapkan otomatis oleh server.');
+    expect(container.textContent).toContain('Role Surveyor ditetapkan oleh aturan keamanan Firestore.');
     expect(container.querySelector('select')).toBeNull();
   });
 });
