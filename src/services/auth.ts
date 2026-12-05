@@ -145,7 +145,9 @@ export async function loadAuthorizedUser(firebaseUser: FirebaseUser): Promise<Us
   const npp = token.claims.npp;
   const tokenRole = token.claims.role;
   if (typeof npp !== 'string' || (tokenRole !== 'ADMIN' && tokenRole !== 'SURVEYOR')) {
-    throw new Error('Akun tidak memiliki identitas atau role yang sah.');
+    throw new Error(
+      'Akun belum memiliki identitas atau role Firebase yang sah. Untuk Admin berbasis employees/{NPP}, dokumen saja belum cukup: jalankan bootstrap:admin agar custom claims npp dan role=ADMIN ditetapkan.',
+    );
   }
   if ((tokenRole === 'ADMIN') !== ADMIN_NPPS.has(npp)) {
     throw new Error('Role akun tidak sesuai dengan NPP yang ditetapkan.');

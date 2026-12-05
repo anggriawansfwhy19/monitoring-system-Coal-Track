@@ -99,4 +99,17 @@ describe('loadAuthorizedUser Admin provisioning', () => {
     expect(firebaseMocks.setDoc).not.toHaveBeenCalled();
     expect(firebaseMocks.getDoc).not.toHaveBeenCalled();
   });
+
+  it('explains that an employees document alone does not grant legacy Admin claims', async () => {
+    firebaseMocks.getDoc.mockResolvedValue({ exists: () => false });
+    const firebaseUser = {
+      uid: 'manual-admin-uid',
+      email: 'admin@example.com',
+      getIdTokenResult: async () => ({ claims: {} }),
+    } as FirebaseUser;
+
+    await expect(loadAuthorizedUser(firebaseUser)).rejects.toThrow(
+      'dokumen saja belum cukup: jalankan bootstrap:admin',
+    );
+  });
 });
