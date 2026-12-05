@@ -34,8 +34,8 @@ service cloud.firestore {
 
     function isConfiguredAdminIdentity() {
       return signedIn()
-        && request.auth.uid == 'GsVQEw4WejTZlR4OJ31Uyl5qlE72'
-        && request.auth.token.email == 'awannnnnnnnn19@gmail.com';
+        && request.auth.uid == 'GsVQEw4WejTZlR40J31Uyl5qlE72'
+        && request.auth.token.email == 'awannnnnnnn19@gmail.com';
     }
 
     function validNpp(npp) {
@@ -43,7 +43,7 @@ service cloud.firestore {
         && npp.size() >= 2
         && npp.size() <= 20
         && npp.matches('^[A-Z0-9][A-Z0-9-]{1,19}$')
-        && !(npp in ['B827994', 'B827995', 'B827996', 'ADM002']);
+        && !(npp in ['B827994', 'B827995', 'B827996']);
     }
 
     function isValidSurveyorProfile(data) {
@@ -61,10 +61,11 @@ service cloud.firestore {
 
     function isValidAdminProfile(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'name', 'npp', 'role', 'isActive'])
+        && data.keys().hasOnly(['uid', 'email', 'name', 'npp', 'role', 'isActive'])
         && data.uid == userId
-        && data.email == 'awannnnnnnnn19@gmail.com'
+        && data.email == 'awannnnnnnn19@gmail.com'
         && data.name == 'Anggriawan Sifa Wahyusesa'
-        && data.npp == 'ADM002'
+        && data.npp == 'B827994'
         && data.role == 'admin'
         && data.isActive == true;
     }
@@ -107,7 +108,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.uid == request.auth.uid
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.npp in ['B827994', 'B827995', 'B827996', 'ADM002']
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.npp in ['B827994', 'B827995', 'B827996']
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.email == request.auth.token.email
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive == true
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name is string
@@ -120,7 +121,7 @@ service cloud.firestore {
         || hasManualAdminProfile()
         || (hasActiveEmployeeProfile()
           && request.auth.token.role == 'ADMIN'
-          && request.auth.token.npp in ['B827994', 'B827995', 'B827996', 'ADM002']);
+          && request.auth.token.npp in ['B827994', 'B827995', 'B827996']);
     }
 
     function isSurveyor() {

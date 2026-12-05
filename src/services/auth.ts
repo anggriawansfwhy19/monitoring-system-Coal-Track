@@ -49,10 +49,11 @@ type SurveyorDirectoryEntry = {
   role: 'surveyor';
   isActive: boolean;
 };
-const ADMIN_NPPS = new Set(['B827994', 'B827995', 'B827996', 'ADM002']);
-const AUTO_ADMIN_UID = 'GsVQEw4WejTZlR4OJ31Uyl5qlE72';
-const AUTO_ADMIN_EMAIL = 'awannnnnnnnn19@gmail.com';
+const ADMIN_NPPS = new Set(['B827994', 'B827995', 'B827996']);
+const AUTO_ADMIN_UID = 'GsVQEw4WejTZlR40J31Uyl5qlE72';
+const AUTO_ADMIN_EMAIL = 'awannnnnnnn19@gmail.com';
 const AUTO_ADMIN_NAME = 'Anggriawan Sifa Wahyusesa';
+const AUTO_ADMIN_NPP = 'B827994';
 const NPP_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,19}$/;
 let surveyorRegistrationPending = false;
 
@@ -88,11 +89,11 @@ export async function loadAuthorizedUser(firebaseUser: FirebaseUser): Promise<Us
       uid: firebaseUser.uid,
       email: AUTO_ADMIN_EMAIL,
       name: AUTO_ADMIN_NAME,
-      npp: 'ADM002',
+      npp: AUTO_ADMIN_NPP,
       role: 'admin',
       isActive: true,
-    }, { merge: true });
-    return { id: 'ADM002', uid: firebaseUser.uid, name: AUTO_ADMIN_NAME, role: 'admin' };
+    });
+    return { id: AUTO_ADMIN_NPP, uid: firebaseUser.uid, name: AUTO_ADMIN_NAME, role: 'admin' };
   }
 
   const profileSnapshot = await getDoc(doc(firestore, 'users', firebaseUser.uid));
