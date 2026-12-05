@@ -73,7 +73,7 @@ export function Login({ onLogin, authError = '' }: { onLogin: (user: User) => vo
         <p className="login-brand-eyebrow">PORTAL OPERASIONAL TERPADU</p>
         <h1>Monitoring shipment, lebih terarah.</h1>
         <p className="login-brand-description">Kelola pelaporan dan pantau perjalanan shipment coal dalam satu ruang kerja yang aman dan terhubung.</p>
-        <div className="login-trust"><ShieldCheck size={18} /><span>Akses pegawai dengan hak yang dibatasi aturan Firestore</span></div>
+        <div className="login-trust"><ShieldCheck size={18} /><span>Akses pegawai dengan hak yang dibatasi aturan secara internal dengan NPP</span></div>
         <div className="login-brand-footer">{APP_NAME}</div>
       </section>
 
@@ -149,8 +149,8 @@ export function Login({ onLogin, authError = '' }: { onLogin: (user: User) => vo
             <button type="button" onClick={() => changeMode('register')}>Daftar Surveyor <ArrowRight size={14} /></button>
           </> : <button type="button" onClick={() => changeMode('login')}><ArrowLeft size={14} /> Kembali ke login</button>}
         </div>
-        <p className="login-security"><ShieldCheck size={14} /> Role Admin dibatasi pada NPP yang ditetapkan; pendaftaran umum hanya membuat akun Surveyor.</p>
-        <p className="login-storage-notice">Progress tersimpan di browser ini dan dipisah per akun. Data tidak tersinkron ke perangkat lain dan dapat hilang jika data browser dihapus.</p>
+        <p className="login-security"><ShieldCheck size={14} /> Login sebagai Admin dibatasi hanya untuk NPP yang telah ditetapkan.</p>
+        <p className="login-storage-notice">Kelola data pengiriman, pantau progres shipment, dan dokumentasikan aktivitas operasional secara terstruktur melalui CoalTrack.</p>
       </section>
     </div>
   </main>;
