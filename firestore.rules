@@ -3,7 +3,8 @@ service cloud.firestore {
   match /databases/{database}/documents {
     // Assumed data model:
     // - users/{uid}: private profile. Surveyor fields: name/email (strings <=120/254),
-    //   npp (unique string), role='surveyor'. Admin profile also has uid and isActive.
+    //   npp (unique string), role='surveyor'. Admin profiles must exactly match one
+    //   of the three configured UID/email/name/NPP identities and be active.
     //   Users may read only their own profile; privileged role fields are protected.
     // - userDirectory/{uid}: uid, name, npp, role, isActive; no email or other PII.
     // - nppIndex/{npp}: uid string; one-to-one Surveyor NPP reservation.
@@ -32,10 +33,31 @@ service cloud.firestore {
       return request.resource.data.uid == resource.data.uid;
     }
 
+    function isAllowedAdminIdentity(uid, email, npp, name) {
+      return (uid == 'CwDMcx2guUQ5JCAYEYZe4u6Qba92'
+          && email == 'andi.p@sucofindo.co.id'
+          && npp == 'JP07327'
+          && name == 'ANDI PRASETIO')
+        || (uid == 'RjGn19VyaYTHMx3kDXtGSbljM422'
+          && email == 'm.ashar@sucofindo.co.id'
+          && npp == 'JP10362'
+          && name == 'MUHAMMAD ASHAR')
+        || (uid == 'Fz4o33KHiae9PuOmhG6uiokldwI3'
+          && email == 'siti.n@sucofindo.co.id'
+          && npp == '22228'
+          && name == 'SITI NUR AISYAH');
+    }
+
     function isConfiguredAdminIdentity() {
       return signedIn()
-        && request.auth.uid == 'GsVQEw4WejTZlR40J31Uyl5qlE72'
-        && request.auth.token.email == 'awannnnnnnn19@gmail.com';
+        && (
+          (request.auth.uid == 'CwDMcx2guUQ5JCAYEYZe4u6Qba92'
+            && request.auth.token.email == 'andi.p@sucofindo.co.id')
+          || (request.auth.uid == 'RjGn19VyaYTHMx3kDXtGSbljM422'
+            && request.auth.token.email == 'm.ashar@sucofindo.co.id')
+          || (request.auth.uid == 'Fz4o33KHiae9PuOmhG6uiokldwI3'
+            && request.auth.token.email == 'siti.n@sucofindo.co.id')
+        );
     }
 
     function validNpp(npp) {
@@ -43,7 +65,7 @@ service cloud.firestore {
         && npp.size() >= 2
         && npp.size() <= 20
         && npp.matches('^[A-Z0-9][A-Z0-9-]{1,19}$')
-        && !(npp in ['B827994', 'B827995', 'B827996']);
+        && !(npp in ['JP07327', 'JP10362', '22228']);
     }
 
     function isValidSurveyorProfile(data) {
@@ -63,9 +85,8 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'email', 'name', 'npp', 'role', 'isActive'])
         && data.keys().hasOnly(['uid', 'email', 'name', 'npp', 'role', 'isActive'])
         && data.uid == userId
-        && data.email == 'awannnnnnnn19@gmail.com'
-        && data.name == 'Anggriawan Sifa Wahyusesa'
-        && data.npp == 'B827994'
+        && isAllowedAdminIdentity(data.uid, data.email, data.npp, data.name)
+        && data.email == request.auth.token.email
         && data.role == 'admin'
         && data.isActive == true;
     }
@@ -103,25 +124,28 @@ service cloud.firestore {
         );
     }
 
-    function hasManualAdminProfile() {
+    function hasActiveAdminEmployeeProfile() {
       return signedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.uid == request.auth.uid
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.npp in ['B827994', 'B827995', 'B827996']
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.email == request.auth.token.email
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive == true
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name is string
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name.size() > 0
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name.size() <= 120;
+        && request.auth.token.role == 'ADMIN'
+        && request.auth.token.npp is string
+        && exists(/databases/$(database)/documents/employees/$(request.auth.token.npp))
+        && get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.uid == request.auth.uid
+        && get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.npp == request.auth.token.npp
+        && get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.email == request.auth.token.email
+        && get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.role == 'ADMIN'
+        && get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.isActive == true
+        && get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.activationStatus == 'active'
+        && isAllowedAdminIdentity(
+          get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.uid,
+          get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.email,
+          get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.npp,
+          get(/databases/$(database)/documents/employees/$(request.auth.token.npp)).data.name
+        );
     }
 
     function isAdmin() {
       return hasActiveConfiguredAdminProfile()
-        || hasManualAdminProfile()
-        || (hasActiveEmployeeProfile()
-          && request.auth.token.role == 'ADMIN'
-          && request.auth.token.npp in ['B827994', 'B827995', 'B827996']);
+        || hasActiveAdminEmployeeProfile();
     }
 
     function isSurveyor() {

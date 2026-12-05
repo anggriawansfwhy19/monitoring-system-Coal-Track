@@ -11,7 +11,6 @@ const firebaseMocks = vi.hoisted(() => ({
   getDocs: vi.fn(),
   runTransaction: vi.fn(),
   sendPasswordResetEmail: vi.fn(),
-  setDoc: vi.fn(),
   signInWithEmailAndPassword: vi.fn(),
   signOut: vi.fn(),
   updateDoc: vi.fn(),
@@ -32,20 +31,22 @@ vi.mock('firebase/firestore', () => ({
   getDoc: firebaseMocks.getDoc,
   getDocs: firebaseMocks.getDocs,
   runTransaction: firebaseMocks.runTransaction,
-  setDoc: firebaseMocks.setDoc,
   updateDoc: firebaseMocks.updateDoc,
 }));
 vi.mock('@/services/firebase', () => ({ auth: {}, db: {} }));
 
-const ADMIN_UID = 'GsVQEw4WejTZlR40J31Uyl5qlE72';
-const ADMIN_EMAIL = 'awannnnnnnn19@gmail.com';
-const ADMIN_NAME = 'Anggriawan Sifa Wahyusesa';
+const ADMIN_IDENTITIES = [
+  { uid: 'CwDMcx2guUQ5JCAYEYZe4u6Qba92', email: 'andi.p@sucofindo.co.id', name: 'ANDI PRASETIO', npp: 'JP07327' },
+  { uid: 'RjGn19VyaYTHMx3kDXtGSbljM422', email: 'm.ashar@sucofindo.co.id', name: 'MUHAMMAD ASHAR', npp: 'JP10362' },
+  { uid: 'Fz4o33KHiae9PuOmhG6uiokldwI3', email: 'siti.n@sucofindo.co.id', name: 'SITI NUR AISYAH', npp: '22228' },
+] as const;
+const [ADMIN_1, ADMIN_2] = ADMIN_IDENTITIES;
 
-function firebaseUser(overrides: Partial<FirebaseUser> = {}): FirebaseUser {
+function firebaseUser(overrides: Partial<FirebaseUser> = {}, claims: Record<string, unknown> = {}): FirebaseUser {
   return {
-    uid: ADMIN_UID,
-    email: ADMIN_EMAIL,
-    getIdTokenResult: vi.fn().mockResolvedValue({ claims: {} }),
+    uid: ADMIN_1.uid,
+    email: ADMIN_1.email,
+    getIdTokenResult: vi.fn().mockResolvedValue({ claims }),
     ...overrides,
   } as FirebaseUser;
 }
@@ -72,112 +73,136 @@ function surveyorDocuments(uid = 'surveyor-uid', email = 'surveyor@example.com')
   return firebaseUser({ uid, email });
 }
 
+function adminProfile(identity: typeof ADMIN_IDENTITIES[number]) {
+  return {
+    uid: identity.uid,
+    email: identity.email,
+    name: identity.name,
+    npp: identity.npp,
+    role: 'admin',
+    isActive: true,
+  };
+}
+
 describe('Admin and Surveyor authentication', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('provisions the configured Admin using the exact six-field profile and primary NPP', async () => {
-    const user = firebaseUser();
+  it.each(ADMIN_IDENTITIES)('accepts only the exact profile for Admin $npp', async (identity) => {
+    const user = firebaseUser(identity);
+    firebaseMocks.getDoc.mockResolvedValueOnce(snapshot(adminProfile(identity)));
 
     await expect(loadAuthorizedUser(user)).resolves.toEqual({
-      id: 'B827994',
-      uid: ADMIN_UID,
-      name: ADMIN_NAME,
+      id: identity.npp,
+      uid: identity.uid,
+      name: identity.name,
       role: 'admin',
     });
-
-    expect(firebaseMocks.setDoc).toHaveBeenCalledWith(
-      ['users', ADMIN_UID],
-      {
-        uid: ADMIN_UID,
-        email: ADMIN_EMAIL,
-        name: ADMIN_NAME,
-        npp: 'B827994',
-        role: 'admin',
-        isActive: true,
-      },
-    );
-    expect(firebaseMocks.getDoc).not.toHaveBeenCalled();
   });
 
-  it('recognizes the configured Admin identity regardless of email casing or selected role tab', async () => {
-    const user = firebaseUser({ email: ADMIN_EMAIL.toUpperCase() });
+  it('recognizes a configured Admin identity regardless of selected role tab', async () => {
+    const user = firebaseUser();
+    firebaseMocks.getDoc.mockResolvedValueOnce(snapshot(adminProfile(ADMIN_1)));
     firebaseMocks.signInWithEmailAndPassword.mockResolvedValue({ user });
 
-    await expect(signInWithEmail(ADMIN_EMAIL, 'password', 'SURVEYOR'))
+    await expect(signInWithEmail(ADMIN_1.email, 'password', 'SURVEYOR'))
       .resolves.toEqual({
-        id: 'B827994',
-        uid: ADMIN_UID,
-        name: ADMIN_NAME,
+        id: ADMIN_1.npp,
+        uid: ADMIN_1.uid,
+        name: ADMIN_1.name,
         role: 'admin',
       });
 
-    expect(firebaseMocks.signInWithEmailAndPassword).toHaveBeenCalledWith({}, ADMIN_EMAIL, 'password');
+    expect(firebaseMocks.signInWithEmailAndPassword).toHaveBeenCalledWith({}, ADMIN_1.email, 'password');
     expect(firebaseMocks.signOut).not.toHaveBeenCalled();
   });
 
-  it('rejects the configured email when its UID differs', async () => {
+  it('rejects a configured email when its Firebase UID differs', async () => {
     const user = firebaseUser({ uid: 'different-uid' });
 
     await expect(loadAuthorizedUser(user)).rejects.toThrow('Identitas Admin tidak cocok');
-    expect(firebaseMocks.setDoc).not.toHaveBeenCalled();
-    expect(firebaseMocks.getDoc).not.toHaveBeenCalled();
   });
 
-  it('rejects the configured UID when its email differs', async () => {
+  it('rejects a configured UID when its email differs', async () => {
     const user = firebaseUser({ email: 'different@example.com' });
 
     await expect(loadAuthorizedUser(user)).rejects.toThrow('Identitas Admin tidak cocok');
-    expect(firebaseMocks.setDoc).not.toHaveBeenCalled();
-    expect(firebaseMocks.getDoc).not.toHaveBeenCalled();
   });
 
-  it('rejects a manual Admin profile with an NPP outside the allowlist', async () => {
-    const user = firebaseUser({ uid: 'manual-admin', email: 'manual@example.com' });
+  it.each([
+    ['UID', { uid: 'unlisted-uid' }],
+    ['email', { email: 'unlisted@example.com' }],
+    ['name', { name: 'Other Name' }],
+    ['NPP', { npp: 'B827994' }],
+    ['role', { role: 'surveyor' }],
+    ['active status', { isActive: false }],
+  ])('rejects an Admin profile with a mismatched %s', async (_field, override) => {
+    const user = firebaseUser();
     firebaseMocks.getDoc.mockResolvedValueOnce(snapshot({
-      uid: user.uid,
-      email: user.email,
-      name: ADMIN_NAME,
-      npp: 'INVALID',
-      role: 'admin',
-      isActive: true,
+      ...adminProfile(ADMIN_1),
+      ...override,
     }));
 
     await expect(loadAuthorizedUser(user)).rejects.toThrow('Profil Admin tidak valid');
   });
 
-  it('rejects an inactive manual Admin profile', async () => {
-    const user = firebaseUser({ uid: 'manual-admin', email: 'manual@example.com' });
-    firebaseMocks.getDoc.mockResolvedValueOnce(snapshot({
-      uid: user.uid,
-      email: user.email,
-      name: ADMIN_NAME,
-      npp: 'B827994',
-      role: 'admin',
-      isActive: false,
-    }));
+  it('rejects an Admin claim that uses a legacy UID, email, or NPP', async () => {
+    const user = firebaseUser(
+      { uid: 'GsVQEw4WejTZlR40J31Uyl5qlE72', email: 'awannnnnnnn19@gmail.com' },
+      { npp: 'B827994', role: 'ADMIN' },
+    );
+    firebaseMocks.getDoc.mockResolvedValueOnce(snapshot(undefined));
 
-    await expect(loadAuthorizedUser(user)).rejects.toThrow('Profil Admin tidak valid');
+    await expect(loadAuthorizedUser(user)).rejects.toThrow('tidak termasuk dalam daftar UID');
   });
 
-  it('accepts a valid manually provisioned Admin profile for an allowed NPP', async () => {
-    const user = firebaseUser({ uid: 'manual-admin', email: 'manual@example.com' });
-    firebaseMocks.getDoc.mockResolvedValueOnce(snapshot({
-      uid: user.uid,
-      email: user.email,
-      name: ADMIN_NAME,
-      npp: 'B827995',
-      role: 'admin',
-      isActive: true,
-    }));
+  it('validates Admin UID, email, NPP, role, and activation on legacy employee records', async () => {
+    const user = firebaseUser(ADMIN_2, { npp: ADMIN_2.npp, role: 'ADMIN' });
+    firebaseMocks.getDoc
+      .mockResolvedValueOnce(snapshot(undefined))
+      .mockResolvedValueOnce(snapshot({
+        uid: ADMIN_2.uid,
+        npp: ADMIN_2.npp,
+        name: ADMIN_2.name,
+        email: ADMIN_2.email,
+        role: 'ADMIN',
+        isActive: true,
+        activationStatus: 'active',
+      }));
 
     await expect(loadAuthorizedUser(user)).resolves.toEqual({
-      id: 'B827995',
-      uid: user.uid,
-      name: ADMIN_NAME,
+      id: ADMIN_2.npp,
+      uid: ADMIN_2.uid,
+      name: ADMIN_2.name,
       role: 'admin',
     });
+  });
+
+  it.each([
+    ['UID', { uid: 'other-uid' }],
+    ['email', { email: 'other@example.com' }],
+    ['name', { name: 'Other Admin' }],
+    ['NPP', { npp: ADMIN_1.npp }],
+    ['role', { role: 'SURVEYOR' }],
+    ['active status', { isActive: false }],
+    ['activation status', { activationStatus: 'disabled' }],
+  ])('rejects a legacy Admin record with mismatched %s', async (_field, override) => {
+    const user = firebaseUser(ADMIN_2, { npp: ADMIN_2.npp, role: 'ADMIN' });
+    firebaseMocks.getDoc
+      .mockResolvedValueOnce(snapshot(undefined))
+      .mockResolvedValueOnce(snapshot({
+        uid: ADMIN_2.uid,
+        npp: ADMIN_2.npp,
+        name: ADMIN_2.name,
+        email: ADMIN_2.email,
+        role: 'ADMIN',
+        isActive: true,
+        activationStatus: 'active',
+        ...override,
+      }));
+
+    await expect(loadAuthorizedUser(user)).rejects.toThrow('Akun tidak aktif');
   });
 
   it('continues to authenticate valid Surveyor profiles', async () => {
@@ -205,7 +230,7 @@ describe('Admin and Surveyor authentication', () => {
 
   it('does not allow public Surveyor registration to reserve an Admin NPP', async () => {
     await expect(registerSurveyor({
-      npp: 'B827994',
+      npp: ADMIN_1.npp,
       name: 'Unexpected Admin',
       email: 'admin@example.com',
       password: 'long-enough-password',
@@ -215,29 +240,19 @@ describe('Admin and Surveyor authentication', () => {
 
   it('continues to validate legacy employee claims and employee records', async () => {
     const user = firebaseUser({
-      uid: 'legacy-admin',
-      email: 'legacy-admin@example.com',
-      getIdTokenResult: vi.fn().mockResolvedValue({
-        claims: { npp: 'B827994', role: 'ADMIN' },
-      }),
-    });
+      uid: 'surveyor-uid',
+      email: 'surveyor@example.com',
+    }, { npp: 'SURV001', role: 'SURVEYOR' });
+    const employee = { uid: user.uid, npp: 'SURV001', name: 'Legacy Surveyor', role: 'SURVEYOR', isActive: true, activationStatus: 'active' };
     firebaseMocks.getDoc
       .mockResolvedValueOnce(snapshot(undefined))
-      .mockResolvedValueOnce(snapshot({
-        uid: user.uid,
-        npp: 'B827994',
-        name: ADMIN_NAME,
-        email: user.email,
-        role: 'ADMIN',
-        isActive: true,
-        activationStatus: 'active',
-      }));
+      .mockResolvedValueOnce(snapshot(employee));
 
     await expect(loadAuthorizedUser(user)).resolves.toEqual({
-      id: 'B827994',
+      id: 'SURV001',
       uid: user.uid,
-      name: ADMIN_NAME,
-      role: 'admin',
+      name: 'Legacy Surveyor',
+      role: 'surveyor',
     });
   });
 });

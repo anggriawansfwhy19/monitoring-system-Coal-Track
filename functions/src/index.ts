@@ -20,7 +20,12 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const REGION = 'asia-southeast2';
 const NPP_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,19}$/;
-const ADMIN_NPPS = new Set(['B827994', 'B827995', 'B827996']);
+const ADMIN_IDENTITIES = [
+  { uid: 'CwDMcx2guUQ5JCAYEYZe4u6Qba92', email: 'andi.p@sucofindo.co.id', name: 'ANDI PRASETIO', npp: 'JP07327' },
+  { uid: 'RjGn19VyaYTHMx3kDXtGSbljM422', email: 'm.ashar@sucofindo.co.id', name: 'MUHAMMAD ASHAR', npp: 'JP10362' },
+  { uid: 'Fz4o33KHiae9PuOmhG6uiokldwI3', email: 'siti.n@sucofindo.co.id', name: 'SITI NUR AISYAH', npp: '22228' },
+] as const;
+const ADMIN_NPPS = new Set<string>(ADMIN_IDENTITIES.map(({ npp }) => npp));
 type EmployeeRole = 'ADMIN' | 'SURVEYOR';
 type EmployeeData = {
   npp: string;
@@ -32,6 +37,20 @@ type EmployeeData = {
   activationCodeHash?: string;
   uid?: string;
 };
+
+function configuredAdminForNpp(npp: string) {
+  return ADMIN_IDENTITIES.find((identity) => identity.npp === npp);
+}
+
+function isConfiguredAdminRecord(employee: EmployeeData, npp: string): boolean {
+  const identity = configuredAdminForNpp(npp);
+  return Boolean(identity)
+    && employee.uid === identity?.uid
+    && employee.npp === identity?.npp
+    && employee.email === identity?.email
+    && employee.name === identity?.name
+    && employee.role === 'ADMIN';
+}
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -88,17 +107,31 @@ function validCode(storedHash: string | undefined, providedCode: string): boolea
 
 async function requireAdmin(request: CallableRequest<unknown>): Promise<EmployeeData> {
   const identity = request.auth;
+  const configuredIdentity = typeof identity?.token.npp === 'string'
+    ? configuredAdminForNpp(identity.token.npp)
+    : undefined;
   if (
     !identity ||
     identity.token.role !== 'ADMIN' ||
     typeof identity.token.npp !== 'string' ||
-    !ADMIN_NPPS.has(identity.token.npp)
+    !configuredIdentity ||
+    configuredIdentity.uid !== identity.uid ||
+    configuredIdentity.email !== identity.token.email
   ) {
     throw new HttpsError('permission-denied', 'Tindakan ini hanya dapat dilakukan Admin.');
   }
   const snapshot = await db.collection('employees').doc(identity.token.npp).get();
   const employee = snapshot.data() as EmployeeData | undefined;
-  if (!employee || employee.uid !== identity.uid || !employee.isActive || employee.role !== 'ADMIN') {
+  if (
+    !employee ||
+    employee.uid !== configuredIdentity.uid ||
+    employee.npp !== configuredIdentity.npp ||
+    employee.email !== configuredIdentity.email ||
+    employee.name !== configuredIdentity.name ||
+    !employee.isActive ||
+    employee.activationStatus !== 'active' ||
+    employee.role !== 'ADMIN'
+  ) {
     throw new HttpsError('permission-denied', 'Akun Admin tidak aktif atau hak akses tidak berlaku.');
   }
   return employee;
@@ -136,6 +169,12 @@ export const signInWithNpp = onCall({ region: REGION, maxInstances: 20 }, async 
   const employee = employeeSnapshot.data() as EmployeeData | undefined;
   if (!employee || !employee.isActive || employee.activationStatus !== 'active' || !employee.uid) {
     throw new HttpsError('unauthenticated', 'NPP atau password tidak valid, atau akun tidak aktif.');
+  }
+  if (
+    (ADMIN_NPPS.has(npp) && !isConfiguredAdminRecord(employee, npp)) ||
+    (!ADMIN_NPPS.has(npp) && employee.role === 'ADMIN')
+  ) {
+    throw new HttpsError('permission-denied', 'Identitas Admin tidak sesuai daftar UID, email, nama, dan NPP yang diizinkan.');
   }
 
   let response: Response;
@@ -187,6 +226,7 @@ export const activateEmployee = onCall({ region: REGION, maxInstances: 20 }, asy
       !current.uid ||
       (ADMIN_NPPS.has(npp) && current.role !== 'ADMIN') ||
       (!ADMIN_NPPS.has(npp) && current.role === 'ADMIN') ||
+      (ADMIN_NPPS.has(npp) && !isConfiguredAdminRecord(current, npp)) ||
       !validCode(current.activationCodeHash, activationCode)
     ) {
       throw new HttpsError('failed-precondition', 'NPP atau kode aktivasi tidak valid.');
@@ -327,11 +367,8 @@ export const createEmployee = onCall({ region: REGION }, async (request) => {
   const email = text(data.email, 'Email', 254).toLowerCase();
   const role = roleValue(data.role);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpsError('invalid-argument', 'Email tidak valid.');
-  if (ADMIN_NPPS.has(npp) && role !== 'ADMIN') {
-    throw new HttpsError('failed-precondition', 'NPP ini dicadangkan khusus untuk role Admin.');
-  }
-  if (role === 'ADMIN' && !ADMIN_NPPS.has(npp)) {
-    throw new HttpsError('permission-denied', 'Role Admin hanya tersedia untuk tiga NPP yang ditetapkan.');
+  if (role === 'ADMIN' || ADMIN_NPPS.has(npp)) {
+    throw new HttpsError('permission-denied', 'Admin hanya dapat disiapkan untuk tiga identitas yang telah ditetapkan melalui bootstrap tepercaya.');
   }
 
   const duplicateEmail = await db.collection('employees').where('email', '==', email).limit(1).get();
@@ -415,6 +452,9 @@ export const updateEmployee = onCall({ region: REGION }, async (request) => {
   const snapshot = await employeeRef.get();
   const employee = snapshot.data() as EmployeeData | undefined;
   if (!employee) throw new HttpsError('not-found', 'Pegawai tidak ditemukan.');
+  if (ADMIN_NPPS.has(npp) && !isConfiguredAdminRecord(employee, npp)) {
+    throw new HttpsError('failed-precondition', 'Profil Admin tidak sesuai dengan identitas yang ditetapkan.');
+  }
   const resultingRole = nextRole ?? employee.role;
   const resultingActive = nextIsActive ?? employee.isActive;
   if (resultingRole === 'ADMIN' && !ADMIN_NPPS.has(npp)) {

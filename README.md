@@ -17,7 +17,7 @@ Perintah `npm run emulators` hanya menjalankan emulator Authentication dan Fires
 npm run dev
 ```
 
-Emulator UI tersedia di `http://127.0.0.1:4000`. Pendaftaran Surveyor memakai email/password, membuat profil Firestore sendiri, dan menetapkan role tetap `surveyor`. NPP `B827994`, `B827995`, dan `B827996` dicadangkan untuk Admin. Untuk pengujian Admin lama berbasis custom claims, buat akun Auth melalui Emulator UI, lalu dari terminal ketiga pasang dependencies Functions (hanya untuk skrip bootstrap Admin tepercaya, bukan Cloud Functions) dan siapkan salah satu NPP Admin:
+Emulator UI tersedia di `http://127.0.0.1:4000`. Pendaftaran Surveyor memakai email/password, membuat profil Firestore sendiri, dan menetapkan role tetap `surveyor`. NPP `JP07327`, `JP10362`, dan `22228` dicadangkan untuk tiga identitas Admin yang ditetapkan. Untuk menguji bootstrap Admin berbasis custom claims, emulator harus menyediakan akun dengan UID dan email persis sama seperti daftar tersebut.
 
 ```powershell
 Set-Location functions
@@ -25,7 +25,7 @@ npm install
 $env:GOOGLE_CLOUD_PROJECT="demo-coaltrack-system"
 $env:FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"
 $env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"
-npm run bootstrap:admin -- B827994 admin@local.test "Admin CoalTrack"
+npm run bootstrap:admin -- JP07327 andi.p@sucofindo.co.id "ANDI PRASETIO"
 ```
 
 Gunakan email dan password Admin yang dibuat di Emulator UI untuk login. Pendaftaran Surveyor dan reset password memakai Firebase Client SDK. Data emulator terpisah dari Firebase Console dan akan hilang jika emulator dijalankan ulang tanpa persistence. Jika `java -version` belum berhasil, emulator belum dapat dimulai. Jangan mengisi kredensial project produksi pada file konfigurasi demo ini.
@@ -34,9 +34,15 @@ Gunakan email dan password Admin yang dibuat di Emulator UI untuk login. Pendaft
 
 1. Buat satu project Firebase, aktifkan **Authentication > Email/Password**, buat database Cloud Firestore, dan daftarkan aplikasi Web. Alur autentikasi dan profil aplikasi memakai Firebase Client SDK dan tidak memerlukan Cloud Functions atau paket Blaze.
 2. Salin `.firebaserc.example` menjadi `.firebaserc`, lalu isi project ID yang benar. Isi `.env` dari `.env.example` dengan Firebase Web config; `VITE_USE_FIREBASE_EMULATORS` harus `false` untuk project Firebase sebenarnya.
-3. Admin utama menggunakan UID `GsVQEw4WejTZlR40J31Uyl5qlE72`, email `awannnnnnnn19@gmail.com`, nama `Anggriawan Sifa Wahyusesa`, dan NPP `B827994`. Setelah login, frontend mengganti `users/{UID}` dengan profil tepat berisi `uid`, `email`, `name`, `npp`, `role: 'admin'`, dan `isActive: true`. Rules mengizinkan create/update profil tersebut hanya untuk pasangan UID/email ini dan memvalidasi keenam field. Jika identitas Admin utama berubah, sinkronkan `src/services/auth.ts` dan `firestore.rules`. Akun Admin lama berbasis custom claims tetap didukung melalui `employees/{NPP}`.
-4. Untuk Admin berbasis custom claims, dari folder `functions` siapkan Application Default Credentials (mis. `gcloud auth application-default login`), set `GOOGLE_CLOUD_PROJECT`, lalu jalankan `npm run bootstrap:admin -- <NPP> <email> "<nama>"` untuk salah satu NPP `B827994`, `B827995`, atau `B827996`. Skrip tepercaya ini memberikan custom claim ADMIN dan membuat dokumen `employees/{NPP}` dengan `uid`, `npp`, `name`, `email`, `role: 'ADMIN'`, `isActive: true`, dan `activationStatus: 'active'`; ia menggunakan Admin SDK, bukan Cloud Functions. Batasi kredensial Google Cloud administrator pada mesin/operator tepercaya; jangan simpan service-account JSON di frontend atau repository.
-   Jika akun Auth sudah ada dan Anda hanya membuat dokumen `employees/{NPP}` secara manual di Console, itu belum cukup untuk login: role pada skema lama harus `ADMIN` (huruf besar) dan token Auth juga harus memiliki custom claims `npp` serta `role: 'ADMIN'`. Gunakan bootstrap di atas agar keduanya disiapkan dengan UID akun Auth yang benar. Alternatif tanpa custom claims: buat `users/{UID Auth}` secara manual di Firestore Console dengan field `uid` (UID Auth), `npp` (salah satu NPP Admin yang diizinkan), `name` (tidak kosong), `email` (sama persis dengan email Auth), `role: 'admin'` (huruf kecil), dan `isActive: true`. Jangan membuat profil Admin untuk akun yang tidak Anda kendalikan.
+3. Admin yang diizinkan hanya:
+   - UID `CwDMcx2guUQ5JCAYEYZe4u6Qba92`, email `andi.p@sucofindo.co.id`, nama `ANDI PRASETIO`, NPP `JP07327`
+   - UID `RjGn19VyaYTHMx3kDXtGSbljM422`, email `m.ashar@sucofindo.co.id`, nama `MUHAMMAD ASHAR`, NPP `JP10362`
+   - UID `Fz4o33KHiae9PuOmhG6uiokldwI3`, email `siti.n@sucofindo.co.id`, nama `SITI NUR AISYAH`, NPP `22228`
+
+   Validasi aplikasi mencocokkan UID, email, nama, NPP, role Admin, dan status aktif; profil Admin Firestore memakai `role: 'admin'` dan `isActive: true`. Tidak ada password Admin yang disimpan dalam source code atau bootstrap.
+4. Untuk provisioning Admin jalur custom claims, pastikan akun Authentication yang sudah ada mempunyai UID/email persis sesuai daftar. Dari folder `functions`, siapkan Application Default Credentials pada mesin operator tepercaya (mis. `gcloud auth application-default login`), set `GOOGLE_CLOUD_PROJECT`, lalu jalankan bootstrap dengan NPP, email, dan nama Admin yang persis cocok. Skrip memeriksa UID akun Auth sebelum memberi custom claim `npp` dan `role: 'ADMIN'` serta menyimpan dokumen `employees/{NPP}`. Skrip tidak membuat atau menghapus akun Auth. Jangan menyimpan kredensial Google Cloud atau password di source code, environment file, maupun repository.
+
+   Alternatif tanpa custom claims: buat `users/{UID Auth}` melalui Firestore Console dengan keenam field persis sesuai daftar di atas, `role: 'admin'`, dan `isActive: true`. Jangan membuat atau mengubah profil Admin lama yang tidak termasuk daftar.
 5. Dari root project jalankan `firebase deploy --only firestore:rules` (Firebase CLI harus tersedia), lalu `npm run dev`. Admin dapat melihat direktori Surveyor dan mengatur status akses melalui **Manajemen Pengguna**. Pendaftaran umum hanya dapat membuat role `surveyor`; role Admin tidak dapat ditetapkan dari browser.
 
 Email digunakan untuk login dan reset password; NPP dimasukkan saat pendaftaran dan dijaga unik oleh aturan Firestore. Tambahkan domain production ke **Authentication > Settings > Authorized domains**. Jangan memakai konfigurasi demo emulator untuk produksi.

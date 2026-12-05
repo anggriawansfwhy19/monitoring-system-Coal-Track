@@ -13,7 +13,6 @@ import {
   getDoc,
   getDocs,
   runTransaction,
-  setDoc,
   updateDoc,
 } from 'firebase/firestore';
 import type { Role, User } from '@/types';
@@ -23,6 +22,7 @@ type FirebaseRole = 'ADMIN' | 'SURVEYOR';
 type LegacyEmployee = {
   npp: string;
   name: string;
+  email?: string;
   role: FirebaseRole;
   isActive: boolean;
   activationStatus: string;
@@ -49,11 +49,12 @@ type SurveyorDirectoryEntry = {
   role: 'surveyor';
   isActive: boolean;
 };
-const ADMIN_NPPS = new Set(['B827994', 'B827995', 'B827996']);
-const AUTO_ADMIN_UID = 'GsVQEw4WejTZlR40J31Uyl5qlE72';
-const AUTO_ADMIN_EMAIL = 'awannnnnnnn19@gmail.com';
-const AUTO_ADMIN_NAME = 'Anggriawan Sifa Wahyusesa';
-const AUTO_ADMIN_NPP = 'B827994';
+const ADMIN_IDENTITIES = [
+  { uid: 'CwDMcx2guUQ5JCAYEYZe4u6Qba92', email: 'andi.p@sucofindo.co.id', name: 'ANDI PRASETIO', npp: 'JP07327' },
+  { uid: 'RjGn19VyaYTHMx3kDXtGSbljM422', email: 'm.ashar@sucofindo.co.id', name: 'MUHAMMAD ASHAR', npp: 'JP10362' },
+  { uid: 'Fz4o33KHiae9PuOmhG6uiokldwI3', email: 'siti.n@sucofindo.co.id', name: 'SITI NUR AISYAH', npp: '22228' },
+] as const;
+const ADMIN_NPPS = new Set<string>(ADMIN_IDENTITIES.map(({ npp }) => npp));
 const NPP_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,19}$/;
 let surveyorRegistrationPending = false;
 
@@ -74,47 +75,50 @@ function normalizedEmail(email: string | null): string {
   return email?.trim().toLowerCase() ?? '';
 }
 
+function configuredAdminIdentity(firebaseUser: FirebaseUser) {
+  return ADMIN_IDENTITIES.find((identity) =>
+    identity.uid === firebaseUser.uid &&
+    identity.email === normalizedEmail(firebaseUser.email),
+  );
+}
+
 function isConfiguredAdminIdentity(firebaseUser: FirebaseUser): boolean {
-  return firebaseUser.uid === AUTO_ADMIN_UID &&
-    normalizedEmail(firebaseUser.email) === AUTO_ADMIN_EMAIL;
+  return configuredAdminIdentity(firebaseUser) !== undefined;
+}
+
+function hasConfiguredAdminUidOrEmail(firebaseUser: FirebaseUser): boolean {
+  return ADMIN_IDENTITIES.some((identity) =>
+    identity.uid === firebaseUser.uid ||
+    identity.email === normalizedEmail(firebaseUser.email),
+  );
 }
 
 export async function loadAuthorizedUser(firebaseUser: FirebaseUser): Promise<User> {
   const { db: firestore } = requireFirebase();
-  if (firebaseUser.uid === AUTO_ADMIN_UID || normalizedEmail(firebaseUser.email) === AUTO_ADMIN_EMAIL) {
-    if (!isConfiguredAdminIdentity(firebaseUser)) {
-      throw new Error('Identitas Admin tidak cocok: pastikan UID dan email Auth sesuai dengan akun Admin yang dikonfigurasi.');
-    }
-    await setDoc(doc(firestore, 'users', firebaseUser.uid), {
-      uid: firebaseUser.uid,
-      email: AUTO_ADMIN_EMAIL,
-      name: AUTO_ADMIN_NAME,
-      npp: AUTO_ADMIN_NPP,
-      role: 'admin',
-      isActive: true,
-    });
-    return { id: AUTO_ADMIN_NPP, uid: firebaseUser.uid, name: AUTO_ADMIN_NAME, role: 'admin' };
+  const identity = configuredAdminIdentity(firebaseUser);
+  if (hasConfiguredAdminUidOrEmail(firebaseUser) && !identity) {
+    throw new Error('Identitas Admin tidak cocok: pastikan UID dan email Auth sesuai dengan akun Admin yang dikonfigurasi.');
   }
-
   const profileSnapshot = await getDoc(doc(firestore, 'users', firebaseUser.uid));
+
   if (profileSnapshot.exists()) {
     const profileData = profileSnapshot.data();
     if (profileData.role === 'admin') {
       const profile = profileData as ManualAdminProfile;
       if (
+        !identity ||
         profile.uid !== firebaseUser.uid ||
-        typeof profile.npp !== 'string' ||
-        !ADMIN_NPPS.has(profile.npp) ||
-        typeof profile.name !== 'string' ||
-        profile.name.trim().length === 0 ||
-        profile.name.length > 120 ||
-        typeof profile.email !== 'string' ||
-        profile.email !== firebaseUser.email ||
+        profile.npp !== identity.npp ||
+        profile.name !== identity.name ||
+        profile.email !== identity.email ||
         profile.isActive !== true
       ) {
-        throw new Error('Profil Admin tidak valid. Periksa users/{UID}: uid, npp yang diizinkan, name, email yang sama dengan Auth, role=admin, dan isActive=true.');
+        throw new Error('Profil Admin tidak valid. UID, email, nama, NPP, role=admin, dan isActive=true harus sesuai daftar Admin.');
       }
-      return { id: profile.npp, uid: firebaseUser.uid, name: profile.name, role: 'admin' };
+      return { id: identity.npp, uid: firebaseUser.uid, name: identity.name, role: 'admin' };
+    }
+    if (identity) {
+      throw new Error('Profil Admin tidak valid. Akun Admin harus memiliki role=admin.');
     }
     if (profileData.role !== 'surveyor') {
       throw new Error('Role users/{UID} tidak valid. Gunakan role=admin (huruf kecil) untuk Admin atau role=surveyor.');
@@ -150,6 +154,12 @@ export async function loadAuthorizedUser(firebaseUser: FirebaseUser): Promise<Us
       'Akun belum memiliki identitas atau role Firebase yang sah. Untuk Admin berbasis employees/{NPP}, dokumen saja belum cukup: jalankan bootstrap:admin agar custom claims npp dan role=ADMIN ditetapkan.',
     );
   }
+  if (tokenRole === 'ADMIN' && (!identity || identity.npp !== npp)) {
+    throw new Error('Akun Admin tidak termasuk dalam daftar UID, email, dan NPP yang diizinkan.');
+  }
+  if (identity && tokenRole !== 'ADMIN') {
+    throw new Error('Role akun tidak sesuai dengan identitas Admin yang ditetapkan.');
+  }
   if ((tokenRole === 'ADMIN') !== ADMIN_NPPS.has(npp)) {
     throw new Error('Role akun tidak sesuai dengan NPP yang ditetapkan.');
   }
@@ -163,7 +173,11 @@ export async function loadAuthorizedUser(firebaseUser: FirebaseUser): Promise<Us
     employee.npp !== npp ||
     !employee.isActive ||
     employee.activationStatus !== 'active' ||
-    employee.role !== tokenRole
+    employee.role !== tokenRole ||
+    (tokenRole === 'ADMIN' && (
+      employee.email !== identity?.email ||
+      employee.name !== identity?.name
+    ))
   ) {
     throw new Error('Akun tidak aktif atau hak akses tidak berlaku. Silakan hubungi Admin.');
   }
