@@ -10,6 +10,7 @@ import {
   onSnapshot,
   query,
   runTransaction,
+  setDoc,
   where,
   type Firestore,
   type Query,
@@ -444,6 +445,10 @@ export class FirestoreShipmentRepository implements ShipmentRepository {
         const next = afterById.get(id);
         if (previous && next && sameValue(previous, next)) continue;
         const reference = doc(firestore, 'shipments', id);
+        if (!previous && next) {
+          await setDoc(reference, next);
+          continue;
+        }
         await runTransaction(firestore, async (transaction) => {
           const currentSnapshot = await transaction.get(reference);
           if (!next) {

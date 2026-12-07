@@ -9,6 +9,7 @@ const firestoreMocks = vi.hoisted(() => ({
   onSnapshot: vi.fn(),
   query: vi.fn((...parts: unknown[]) => parts),
   runTransaction: vi.fn(),
+  setDoc: vi.fn(),
   where: vi.fn((...parts: unknown[]) => parts),
 }));
 
@@ -90,5 +91,27 @@ describe('FirestoreShipmentRepository', () => {
     await expect(repository.update(shipment.id, { remarks: 'Not persisted' }, 'Surveyor'))
       .rejects.toThrow('permission-denied');
     expect(repository.get(shipment.id)?.remarks).toBe('');
+  });
+
+  it('creates a shipment without reading the not-yet-existing document', async () => {
+    firestoreMocks.getDocs.mockResolvedValue({ docs: [] });
+    await repository.connect('surveyor-uid', 'surveyor', vi.fn(), vi.fn());
+
+    await repository.create(shipment);
+
+    expect(firestoreMocks.doc).toHaveBeenCalledWith(expect.any(Object), 'shipments', shipment.id);
+    expect(firestoreMocks.setDoc).toHaveBeenCalledWith(expect.anything(), shipment);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(repository.get(shipment.id)).toEqual(shipment);
+  });
+
+  it('restores the cache and propagates a shipment creation failure', async () => {
+    firestoreMocks.getDocs.mockResolvedValue({ docs: [] });
+    await repository.connect('surveyor-uid', 'surveyor', vi.fn(), vi.fn());
+    firestoreMocks.setDoc.mockRejectedValueOnce(new Error('permission-denied'));
+
+    await expect(repository.create(shipment)).rejects.toThrow('permission-denied');
+
+    expect(repository.get(shipment.id)).toBeUndefined();
   });
 });

@@ -81,7 +81,7 @@ export function ShipmentWizard({ user, shipment, onCancel, onSaved }: { user: Us
     setSaving(true);
     try {
       if (step === 1 && !shipmentId) {
-        const id = `shp-${Date.now()}`;
+        const id = `shp-${crypto.randomUUID()}`;
         const createdAt = new Date().toISOString();
         await repository.create({
           id, fileNumber: draft.fileNumber, gar: Number(draft.gar) || 4000, origin: draft.origin, tugboat: draft.tugboat, barge: draft.barge,
