@@ -58,6 +58,7 @@ Impor repository ini di Vercel dengan root directory repository, framework prese
 - `VITE_USE_FIREBASE_EMULATORS=false`
 
 Tambahkan domain production Vercel ke **Firebase Authentication > Settings > Authorized domains**, lalu redeploy frontend setelah mengubah environment variables. Jangan arahkan frontend production ke `127.0.0.1` atau mengaktifkan emulator.
+Koneksi emulator hanya diaktifkan pada build development; build production selalu memakai Firebase cloud meskipun flag emulator terisi keliru.
 
 Vercel hanya menjalankan frontend. Firebase Authentication dan Firestore menyediakan layanan backend; seluruh alur aplikasi tidak memerlukan Cloud Functions atau paket Blaze. Deploy Firestore Rules secara terpisah mengikuti langkah di atas. Emulator hanya diperlukan untuk development lokal dan tidak perlu dijalankan 24/7. Akun emulator juga terpisah dari akun project Firebase production.
 
