@@ -1,13 +1,16 @@
 import { useState, type ChangeEvent } from 'react';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
-import { MAX_FILE_SIZE, SHOW_ACTUAL_SAMPLE } from '@/config/app';
+import { SHOW_ACTUAL_SAMPLE } from '@/config/app';
 import { formatDiffMT, formatPercent, formatTolerancePercent, getCargoVariance } from '@/lib/cargoVariance';
 import { ORIGINS } from '@/config/origins';
 import { formatDateTime } from '@/lib/date';
+import { getDocumentFileError } from '@/lib/documentFile';
 import { formatMT, parseMT } from '@/lib/mt';
 import { validateShipmentEdit } from '@/lib/shipmentEdit';
+import { deleteUploadedShipmentDocuments, uploadPendingShipmentDocuments } from '@/services/documentStorage';
 import { repository } from '@/services/repository';
 import type { Document, DocumentType, Shipment, ShipmentEditPatch, SubLot, User } from '@/types';
+import { DocumentAccessButton } from '@/components/DocumentAccessButton';
 import { DateTimeField } from '@/components/DateTimeField';
 import { Input } from '@/components/Input';
 import { MTInput } from '@/components/MTInput';
@@ -75,6 +78,7 @@ export function ShipmentEditor({ shipment, user, onCancel, onSaved }: {
   const [originalDraft] = useState(() => createDraft(shipment));
   const [draft, setDraft] = useState(() => createDraft(shipment));
   const [error, setError] = useState('');
+  const [pendingFiles, setPendingFiles] = useState<Map<string, File>>(() => new Map());
   const isDirty = JSON.stringify(draft) !== JSON.stringify(originalDraft);
   const cargoLP = parseMT(draft.cargoLP);
   const cargoDP = parseMT(draft.cargoDP);
@@ -116,22 +120,29 @@ export function ShipmentEditor({ shipment, user, onCancel, onSaved }: {
   const addFile = (event: ChangeEvent<HTMLInputElement>, type: DocumentType): void => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (file.size > MAX_FILE_SIZE) {
-      setError('Ukuran file maksimal 10 MB.');
+    const fileError = getDocumentFileError(file);
+    if (fileError) {
+      setError(fileError);
       return;
     }
     const version = Math.max(0, ...draft.documents.filter((document) => document.type === type).map((document) => document.version ?? 0)) + 1;
     const document: Document = {
-      id: `doc-${Date.now()}`,
+      id: `doc-${crypto.randomUUID()}`,
       type,
       fileName: file.name,
-      extension: file.name.split('.').pop() ?? '',
+      extension: file.name.split('.').pop()?.toLowerCase() ?? '',
       size: file.size,
       mimeType: file.type,
       uploadedBy: user.name,
       uploadedAt: new Date().toISOString(),
       version,
     };
+    setPendingFiles((current) => {
+      const next = new Map(current);
+      for (const existing of draft.documents.filter((item) => item.type === type)) next.delete(existing.id);
+      next.set(document.id, file);
+      return next;
+    });
     update('documents', [...draft.documents.filter((item) => item.type !== type), document]);
     setError('');
   };
@@ -166,7 +177,7 @@ export function ShipmentEditor({ shipment, user, onCancel, onSaved }: {
       setError(validation.error);
       return;
     }
-    const patch: ShipmentEditPatch = {
+    let patch: ShipmentEditPatch = {
       fileNumber: draft.fileNumber,
       gar: draft.gar.trim() ? Number(draft.gar) : null,
       origin: draft.origin,
@@ -196,7 +207,29 @@ export function ShipmentEditor({ shipment, user, onCancel, onSaved }: {
       document.type === 'BAST_BLANK' && !shipment.documents.some((existing) => existing.id === document.id),
     );
     try {
-      const changed = await repository.editShipment(shipment.id, patch, user);
+      let uploadedPaths: string[] = [];
+      if (pendingFiles.size > 0) {
+        const ownerUid = shipment.createdByUid ?? (user.role === 'surveyor' ? user.uid : undefined);
+        if (!ownerUid) throw new Error('Shipment ini tidak memiliki UID Surveyor pemilik; dokumen tidak dapat dibagikan dengan aman.');
+        const uploaded = await uploadPendingShipmentDocuments(draft.documents, pendingFiles, ownerUid, shipment.id);
+        uploadedPaths = uploaded.uploadedPaths;
+        patch = { ...patch, documents: uploaded.documents };
+      }
+      let changed: boolean;
+      try {
+        changed = await repository.editShipment(shipment.id, patch, user);
+      } catch (persistError) {
+        if (uploadedPaths.length) {
+          try {
+            await deleteUploadedShipmentDocuments(uploadedPaths);
+          } catch (cleanupError) {
+            const persistMessage = persistError instanceof Error ? persistError.message : 'Metadata dokumen tidak dapat disimpan.';
+            const cleanupMessage = cleanupError instanceof Error ? cleanupError.message : 'File sementara tidak dapat dibersihkan.';
+            throw new Error(`${persistMessage} ${cleanupMessage}`);
+          }
+        }
+        throw persistError;
+      }
       if (changed && newBastBlankUploaded && ['Discharge Selesai', 'Menunggu BAST Kosong'].includes(shipment.status)) {
         await repository.changeStatus(shipment.id, 'Menunggu BAST TTD', user.name, `BAST kosong diunggah oleh ${user.name}`);
       }
@@ -274,6 +307,7 @@ export function ShipmentEditor({ shipment, user, onCancel, onSaved }: {
         <div className="upload-list">{DOCUMENT_TYPES.map(({ type, label }) => <UploadField key={type} label={label} type={type} docs={draft.documents} onUpload={addFile} />)}</div>
         <div className="document-list edit-document-list">{draft.documents.map((document) => <div className="document-row" key={document.id}>
           <div><b>{document.fileName}</b><span>{[document.version ? `Versi ${document.version}` : '', formatDateTime(document.uploadedAt)].filter(Boolean).join(' · ') || 'Metadata tidak tersedia'}</span></div>
+          <DocumentAccessButton document={document} />
           <button type="button" className="danger-text-button" onClick={() => removeDocument(document)}>Hapus</button>
         </div>)}</div>
       </section>

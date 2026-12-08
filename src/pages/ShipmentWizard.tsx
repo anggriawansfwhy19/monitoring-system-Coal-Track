@@ -1,12 +1,12 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { ArrowLeft, Check, ChevronRight, Plus } from 'lucide-react';
-import { FILE_STORAGE_ENABLED } from '@/config/app';
 import { formatDiffMT, formatPercent, formatTolerancePercent, getCargoVariance } from '@/lib/cargoVariance';
 import { getDocumentFileError } from '@/lib/documentFile';
 import { ORIGINS } from '@/config/origins';
 import { RESUME_STEP_BY_STATUS, STATUSES } from '@/config/status';
 import { formatDateTime } from '@/lib/date';
 import { formatMT, parseMT } from '@/lib/mt';
+import { deleteUploadedShipmentDocuments, uploadPendingShipmentDocuments } from '@/services/documentStorage';
 import { repository } from '@/services/repository';
 import type { Document, DocumentType, Shipment, Status, SubLot, User } from '@/types';
 import { DateTimeField } from '@/components/DateTimeField';
@@ -32,6 +32,7 @@ export function ShipmentWizard({ user, shipment, onCancel, onSaved }: { user: Us
     : {});
   const lotIdCounter = useRef(0);
   const [saving, setSaving] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState<Map<string, File>>(() => new Map());
   const update = (key: keyof typeof draft, value: string): void => {
     if (key === 'commenced' || key === 'completed') {
       setWarnConfirmed(false);
@@ -42,7 +43,7 @@ export function ShipmentWizard({ user, shipment, onCancel, onSaved }: { user: Us
   const cargo = parseMT(draft.cargoDP); const cargoLp = parseMT(draft.cargoLP);
   const cargoVariance = getCargoVariance(cargoLp.kg, cargo.kg);
   const tonnageResults = draft.lots.map((lot) => parseMT(lotTonnageText[lot.id] ?? ''));
-  const addFile = (event: ChangeEvent<HTMLInputElement>, type: DocumentType): void => { const file = event.target.files?.[0]; if (!file) return; const fileError = getDocumentFileError(file); if (fileError) { setError(fileError); return; } setDraft((current) => ({ ...current, documents: [...current.documents.filter((doc) => doc.type !== type), { id: `new-doc-${Date.now()}`, type, fileName: file.name, extension: file.name.split('.').pop()?.toLowerCase() ?? '', size: file.size, mimeType: file.type, uploadedBy: user.name, uploadedAt: new Date().toISOString(), version: 1 }] })); };
+  const addFile = (event: ChangeEvent<HTMLInputElement>, type: DocumentType): void => { const file = event.target.files?.[0]; if (!file) return; const fileError = getDocumentFileError(file); if (fileError) { setError(fileError); return; } const id = `doc-${crypto.randomUUID()}`; setPendingFiles((current) => { const next = new Map(current); for (const doc of draft.documents.filter((item) => item.type === type)) next.delete(doc.id); next.set(id, file); return next; }); setDraft((current) => ({ ...current, documents: [...current.documents.filter((doc) => doc.type !== type), { id, type, fileName: file.name, extension: file.name.split('.').pop()?.toLowerCase() ?? '', size: file.size, mimeType: file.type, uploadedBy: user.name, uploadedAt: new Date().toISOString(), version: 1 }] })); setError(''); };
   const validateStep = (): boolean => {
     setError('');
     setCargoError('');
@@ -112,7 +113,34 @@ export function ShipmentWizard({ user, shipment, onCancel, onSaved }: { user: Us
             : step === 4
               ? { commencedDischarge: draft.commenced, completedDischarge: draft.completed || null, subLots: draft.lots.map((lot, index) => ({ ...lot, tonnageKg: tonnageResults[index].kg ?? 0 })) }
               : { remarks: draft.remarks };
-      await repository.update(shipmentId, patch, user.name);
+      let patchToSave = patch;
+      let uploadedPaths: string[] = [];
+      if (step === 3 && pendingFiles.size > 0) {
+        const ownerUid = currentShipment.createdByUid ?? (user.role === 'surveyor' ? user.uid : undefined);
+        if (!ownerUid) throw new Error('Shipment ini tidak memiliki UID Surveyor pemilik; dokumen tidak dapat dibagikan dengan aman.');
+        const uploaded = await uploadPendingShipmentDocuments(draft.documents, pendingFiles, ownerUid, shipmentId);
+        uploadedPaths = uploaded.uploadedPaths;
+        patchToSave = { ...patch, documents: uploaded.documents };
+      }
+      try {
+        await repository.update(shipmentId, patchToSave, user.name);
+      } catch (persistError) {
+        if (uploadedPaths.length) {
+          try {
+            await deleteUploadedShipmentDocuments(uploadedPaths);
+          } catch (cleanupError) {
+            const persistMessage = persistError instanceof Error ? persistError.message : 'Metadata dokumen tidak dapat disimpan.';
+            const cleanupMessage = cleanupError instanceof Error ? cleanupError.message : 'File sementara tidak dapat dibersihkan.';
+            throw new Error(`${persistMessage} ${cleanupMessage}`);
+          }
+        }
+        throw persistError;
+      }
+      if (step === 3 && uploadedPaths.length) {
+        const uploadedIds = new Set(draft.documents.filter((doc) => uploadedPaths.some((path) => path.endsWith(`/${doc.id}`))).map((doc) => doc.id));
+        setDraft((current) => ({ ...current, documents: patchToSave.documents ?? current.documents }));
+        setPendingFiles((current) => new Map([...current].filter(([id]) => !uploadedIds.has(id))));
+      }
       if (STATUSES.indexOf(currentShipment.status) < STATUSES.indexOf(targetStatus)) {
         await repository.changeStatus(shipmentId, targetStatus, user.name, step === 5 ? 'Shipment disubmit' : `Langkah ${step} disimpan`);
       }
@@ -191,7 +219,7 @@ export function ShipmentWizard({ user, shipment, onCancel, onSaved }: { user: Us
         </>}
       </>}
       {step === 3 && <>
-        <SectionTitle title="Upload Dokumen" text={FILE_STORAGE_ENABLED ? 'PDF, DOC, atau DOCX · maksimal 10 MB per file.' : 'PDF, DOC, atau DOCX · maksimal 10 MB per file. Penyimpanan file belum terhubung; informasi file dicatat, tetapi isi file tidak tersimpan.'} />
+        <SectionTitle title="Upload Dokumen" text="PDF, DOC, atau DOCX · maksimal 10 MB per file. File diunggah saat langkah ini disimpan." />
         <div className="upload-list">
           <UploadField label="LP Provisional Report *" type="LP_PROVISIONAL" docs={draft.documents} onUpload={addFile} />
           <UploadField label="DP Provisional Report *" type="DP_PROVISIONAL" docs={draft.documents} onUpload={addFile} />

@@ -15,6 +15,20 @@ vi.mock('@/services/repository', () => ({
   },
 }));
 
+vi.mock('@/services/documentStorage', () => ({
+  deleteUploadedShipmentDocuments: vi.fn(),
+  uploadPendingShipmentDocuments: vi.fn(async (documents: Array<{ id: string }>, files: Map<string, File>, ownerUid: string, shipmentId: string) => {
+    const uploadedPaths: string[] = [];
+    const storedDocuments = documents.map((document) => {
+      if (!files.has(document.id)) return document;
+      const storagePath = `shipments/${ownerUid}/${shipmentId}/${document.id}`;
+      uploadedPaths.push(storagePath);
+      return { ...document, storagePath };
+    });
+    return { documents: storedDocuments, uploadedPaths };
+  }),
+}));
+
 let container: HTMLDivElement;
 let root: Root;
 
@@ -37,6 +51,7 @@ function stepFourShipment(): Shipment {
     remarks: '',
     revisionNote: '',
     createdBy: 'Surveyor',
+    createdByUid: 'surveyor-uid',
     createdAt: '2026-11-25T08:00',
     updatedAt: '2026-11-25T08:00',
     documents: [],
@@ -59,7 +74,7 @@ function cargoStepShipment(status: Shipment['status'] = 'Initial Draft'): Shipme
 function renderWizard(shipment?: Shipment): void {
   act(() => {
     root.render(<ShipmentWizard
-      user={{ id: 'surveyor', name: 'Surveyor', role: 'surveyor' }}
+      user={{ id: 'surveyor', uid: 'surveyor-uid', name: 'Surveyor', role: 'surveyor' }}
       shipment={shipment}
       onCancel={() => undefined}
       onSaved={() => undefined}
@@ -117,6 +132,38 @@ describe('ShipmentWizard draft date fields', () => {
 
     await clickButton('Simpan & Lanjut');
     expect(container.textContent).toContain('File no dan waktu Initial Draft wajib diisi.');
+  });
+
+  describe('ShipmentWizard document uploads', () => {
+    it('uploads selected document bytes before saving Storage paths to the shipment', async () => {
+      const shipment = { ...stepFourShipment(), status: 'Final Draft' as const };
+      vi.mocked(repository.get).mockReturnValueOnce(shipment);
+      act(() => root.unmount());
+      root = createRoot(container);
+      renderWizard(shipment);
+
+      for (const label of ['LP Provisional Report', 'DP Provisional Report', 'Dokumentasi Initial dan Final']) {
+        const row = Array.from(container.querySelectorAll('.upload-field'))
+          .find((candidate) => candidate.textContent?.includes(label));
+        const input = row?.querySelector<HTMLInputElement>('input[type="file"]');
+        if (!input) throw new Error(`Expected upload control for ${label}`);
+        const file = new File(['document bytes'], `${label}.pdf`, { type: 'application/pdf' });
+        Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+        await act(async () => {
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      }
+
+      await clickButton('Simpan & Lanjut');
+
+      expect(repository.update).toHaveBeenCalledWith('existing-shipment', expect.objectContaining({
+        documents: expect.arrayContaining([
+          expect.objectContaining({ type: 'LP_PROVISIONAL', storagePath: expect.stringMatching(/^shipments\/surveyor-uid\/existing-shipment\/doc-/) }),
+          expect.objectContaining({ type: 'DP_PROVISIONAL', storagePath: expect.stringMatching(/^shipments\/surveyor-uid\/existing-shipment\/doc-/) }),
+          expect.objectContaining({ type: 'DOC_INITIAL_FINAL', storagePath: expect.stringMatching(/^shipments\/surveyor-uid\/existing-shipment\/doc-/) }),
+        ]),
+      }), 'Surveyor');
+    });
   });
 
   it('saves the canonical Initial Draft and requires one Final Draft field in step 2', async () => {

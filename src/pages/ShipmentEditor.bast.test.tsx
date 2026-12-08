@@ -13,6 +13,14 @@ vi.mock('@/services/repository', () => ({
   },
 }));
 
+vi.mock('@/services/documentStorage', () => ({
+  deleteUploadedShipmentDocuments: vi.fn(),
+  uploadPendingShipmentDocuments: vi.fn(async (documents: Array<{ id: string }>) => ({
+    documents: documents.map((document) => ({ ...document, storagePath: `shipments/surveyor-uid/shipment-1/${document.id}` })),
+    uploadedPaths: documents.map((document) => `shipments/surveyor-uid/shipment-1/${document.id}`),
+  })),
+}));
+
 const admin: User = { id: 'admin', name: 'Admin Operasional', role: 'admin' };
 const item: Shipment = {
   id: 'shipment-1',
@@ -32,6 +40,7 @@ const item: Shipment = {
   remarks: '',
   revisionNote: '',
   createdBy: 'Surveyor',
+  createdByUid: 'surveyor-uid',
   createdAt: '2026-11-25T08:00',
   updatedAt: '2026-11-25T08:00',
   documents: [],

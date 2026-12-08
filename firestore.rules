@@ -159,7 +159,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/userDirectory/$(request.auth.uid)).data.isActive == true;
     }
 
-    function isValidShipment(data) {
+    function isValidShipmentKeys(data) {
       return data.keys().hasAll([
           'id', 'fileNumber', 'gar', 'origin', 'tugboat', 'barge',
           'initialDraftStart', 'finalDraftStart', 'cargoLoadingPortKg',
@@ -177,8 +177,11 @@ service cloud.firestore {
           'revisionNote', 'createdBy', 'createdByUid', 'createdAt',
           'updatedAt', 'documents', 'timeline', 'archivedAt', 'archivedBy',
           'archiveReason'
-        ])
-        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        ]);
+    }
+
+    function isValidShipmentValues(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128
         && data.fileNumber is string && data.fileNumber.size() <= 100
         && (data.gar == null || (data.gar is number && data.gar >= 0 && data.gar <= 1000000))
         && data.origin is string && data.origin.size() <= 120
@@ -212,6 +215,10 @@ service cloud.firestore {
         && (data.archivedAt == null || (data.archivedAt is string && data.archivedAt.size() <= 40))
         && (data.archivedBy == null || (data.archivedBy is string && data.archivedBy.size() <= 120))
         && (data.archiveReason == null || (data.archiveReason is string && data.archiveReason.size() <= 1000));
+    }
+
+    function isValidShipment(data) {
+      return isValidShipmentKeys(data) && isValidShipmentValues(data);
     }
 
     function isSurveyorWritableStatus(status) {
@@ -369,12 +376,11 @@ service cloud.firestore {
             && request.resource.data.archivedAt == null
           )
         );
-      allow update: if isValidShipment(request.resource.data)
-        && request.resource.data.id == shipmentId
+      allow update: if request.resource.data.id == shipmentId
         && (
-          isAdmin()
-          || (
+          (
             isSurveyor()
+            && isValidShipmentValues(request.resource.data)
             && resource.data.createdByUid == request.auth.uid
             && request.resource.data.createdByUid == request.auth.uid
             && resource.data.archivedAt == null
@@ -392,6 +398,7 @@ service cloud.firestore {
               'revisionNote', 'documents', 'timeline', 'updatedAt'
             ])
           )
+          || (isAdmin() && isValidShipment(request.resource.data))
         );
       allow delete: if isAdmin() && resource.data.archivedAt is string;
     }

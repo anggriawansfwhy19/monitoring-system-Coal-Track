@@ -1,0 +1,102 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function activeSurveyorProfile(ownerUid) {
+      let profile = firestore.get(/databases/(default)/documents/userDirectory/$(ownerUid)).data;
+      let user = firestore.get(/databases/(default)/documents/users/$(ownerUid)).data;
+      return profile.uid == ownerUid
+        && profile.role == 'surveyor'
+        && profile.isActive == true
+        && user.role == 'surveyor'
+        && user.email == request.auth.token.email;
+    }
+
+    function isActiveSurveyor(ownerUid) {
+      return signedIn()
+        && request.auth.uid == ownerUid
+        && firestore.exists(/databases/(default)/documents/userDirectory/$(ownerUid))
+        && firestore.exists(/databases/(default)/documents/users/$(ownerUid))
+        && activeSurveyorProfile(ownerUid);
+    }
+
+    function manualAdminProfileIsValid(userId) {
+      let profile = firestore.get(/databases/(default)/documents/users/$(userId)).data;
+      return profile.uid == userId
+        && profile.role == 'admin'
+        && profile.isActive == true
+        && profile.email == request.auth.token.email;
+    }
+
+    function isManualAdmin() {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && manualAdminProfileIsValid(request.auth.uid);
+    }
+
+    function legacyAdminProfileIsValid(npp) {
+      let profile = firestore.get(/databases/(default)/documents/employees/$(npp)).data;
+      return profile.uid == request.auth.uid
+        && profile.npp == npp
+        && profile.email == request.auth.token.email
+        && profile.role == 'ADMIN'
+        && profile.isActive == true
+        && profile.activationStatus == 'active';
+    }
+
+    function isLegacyAdmin() {
+      return signedIn()
+        && 'role' in request.auth.token
+        && request.auth.token.role == 'ADMIN'
+        && 'npp' in request.auth.token
+        && request.auth.token.npp is string
+        && firestore.exists(/databases/(default)/documents/employees/$(request.auth.token.npp))
+        && legacyAdminProfileIsValid(request.auth.token.npp);
+    }
+
+    function isAdmin() {
+      return isManualAdmin() || isLegacyAdmin();
+    }
+
+    function canAccessShipmentFiles(ownerUid) {
+      return isActiveSurveyor(ownerUid) || isAdmin();
+    }
+
+    function hasValidUploadMetadata(ownerUid, shipmentId, documentId) {
+      return request.resource.metadata.keys().hasOnly([
+          'ownerUid', 'shipmentId', 'documentId', 'originalFileName'
+        ])
+        && request.resource.metadata.ownerUid == ownerUid
+        && request.resource.metadata.shipmentId == shipmentId
+        && request.resource.metadata.documentId == documentId
+        && request.resource.metadata.originalFileName is string
+        && request.resource.metadata.originalFileName.size() > 0
+        && request.resource.metadata.originalFileName.size() <= 255;
+    }
+
+    function hasValidFileContent() {
+      return request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType in [
+          'application/pdf',
+          'application/msword',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        ];
+    }
+
+    match /shipments/{ownerUid}/{shipmentId}/{documentId} {
+      allow read: if canAccessShipmentFiles(ownerUid);
+      allow create, update: if canAccessShipmentFiles(ownerUid)
+        && hasValidUploadMetadata(ownerUid, shipmentId, documentId)
+        && hasValidFileContent();
+      allow delete: if canAccessShipmentFiles(ownerUid);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

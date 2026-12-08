@@ -77,8 +77,22 @@ describe('DocumentCell', () => {
       />,
     );
     expect(markup).toContain('title="lp.pdf"');
-    expect(markup).toContain('aria-label="Dokumen lp.pdf; isi file belum tersedia"');
+    expect(markup).toContain('aria-label="Dokumen lp.pdf; isi file belum tersimpan"');
     expect(markup).not.toContain('Buka dokumen lp.pdf');
     expect(markup).not.toContain('<a ');
+  });
+
+  it('renders an authorized document action for Storage-backed uploads', () => {
+    const markup = renderToStaticMarkup(
+      <DocumentCell
+        shipment={shipment([{
+          id: 'lp', type: 'LP_PROVISIONAL', fileName: 'lp.pdf', extension: 'pdf',
+          storagePath: 'shipments/surveyor-1/shipment-test/lp',
+        }])}
+        type="LP_PROVISIONAL"
+      />,
+    );
+    expect(markup).toContain('Buka lp.pdf; unduh atau cetak PDF');
+    expect(markup).not.toContain('disabled');
   });
 });

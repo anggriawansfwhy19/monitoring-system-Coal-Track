@@ -1,7 +1,7 @@
 export const APP_NAME = 'Sistem Pelaporan dan Monitoring Shipment Coal';
 export const CARGO_TOLERANCE_PERMILLE = 5;
 export const MAX_FILE_SIZE = 10 * 1024 * 1024;
-export const FILE_STORAGE_ENABLED = false;
+export const FILE_STORAGE_ENABLED = true;
 export const SHOW_ACTUAL_SAMPLE = false;
 export const PRIMARY = '#006DB9';
 export const NAVY = '#023664';

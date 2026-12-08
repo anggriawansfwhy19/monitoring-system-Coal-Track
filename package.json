@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "emulators": "firebase emulators:start --project demo-coaltrack-system --only auth,firestore",
+    "emulators": "firebase emulators:start --project demo-coaltrack-system --only auth,firestore,storage",
     "build": "vite build",
     "lint": "eslint .",
     "test": "vitest run",

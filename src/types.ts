@@ -4,7 +4,7 @@ export type DocumentType = 'LP_PROVISIONAL' | 'DP_PROVISIONAL' | 'DOC_INITIAL_FI
 
 export interface User { id: string; uid?: string; name: string; role: Role; }
 export interface SubLot { id: string; tonnageKg: number; incrementCount: number; incrementTaken: number; actualSampleKg: number; }
-export interface Document { id: string; type: DocumentType; fileName: string; extension: string; size?: number; mimeType?: string; uploadedBy?: string; uploadedAt?: string; version?: number; driveUrl?: string; }
+export interface Document { id: string; type: DocumentType; fileName: string; extension: string; size?: number; mimeType?: string; uploadedBy?: string; uploadedAt?: string; version?: number; driveUrl?: string; storagePath?: string; }
 export interface Activity { id: string; actor: string; at: string; action: string; }
 export interface Shipment {
   id: string; fileNumber: string; gar: number | null; origin: string; tugboat: string; barge: string;

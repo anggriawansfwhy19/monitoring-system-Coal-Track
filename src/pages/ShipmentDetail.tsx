@@ -1,12 +1,14 @@
 import { useState, type ChangeEvent } from 'react';
-import { ArrowLeft, Check, Download, FileText, RefreshCcw, Upload } from 'lucide-react';
-import { FILE_STORAGE_ENABLED, SHOW_ACTUAL_SAMPLE } from '@/config/app';
+import { ArrowLeft, Check, FileText, RefreshCcw, Upload } from 'lucide-react';
+import { SHOW_ACTUAL_SAMPLE } from '@/config/app';
 import { formatCargoVarianceTooltip, formatDiffMT, formatPercent, formatTolerancePercent, getCargoVariance } from '@/lib/cargoVariance';
 import { RESUME_STEP_BY_STATUS } from '@/config/status';
 import { formatDate, formatDateTime } from '@/lib/date';
 import { hasDoc } from '@/lib/documents';
 import { getDocumentFileError } from '@/lib/documentFile';
 import { formatCount, formatMT, sumMT } from '@/lib/mt';
+import { DocumentAccessButton } from '@/components/DocumentAccessButton';
+import { deleteUploadedShipmentDocuments, uploadShipmentDocument } from '@/services/documentStorage';
 import { repository } from '@/services/repository';
 import type { Document, DocumentType, Shipment, SubLot, User } from '@/types';
 import { Field } from '@/components/Field';
@@ -15,6 +17,23 @@ import { UploadField } from '@/components/UploadField';
 
 export function ShipmentDetail({ shipment, user, onBack, onContinue, onEdit, onChange, notify }: { shipment: Shipment; user: User; onBack: () => void; onContinue: () => void; onEdit: () => void; onChange: () => void; notify: (message: string) => void }) {
   const [note, setNote] = useState(''); const [uploadType, setUploadType] = useState<DocumentType>('BAST_SIGNED');
+  const storeDocument = async (file: File, doc: Document): Promise<void> => {
+    const ownerUid = shipment.createdByUid ?? (user.role === 'surveyor' ? user.uid : undefined);
+    if (!ownerUid) throw new Error('Shipment ini tidak memiliki UID Surveyor pemilik; dokumen tidak dapat dibagikan dengan aman.');
+    const storagePath = await uploadShipmentDocument(file, ownerUid, shipment.id, doc.id);
+    try {
+      await repository.addDocument(shipment.id, { ...doc, storagePath });
+    } catch (persistError) {
+      try {
+        await deleteUploadedShipmentDocuments([storagePath]);
+      } catch (cleanupError) {
+        const persistMessage = persistError instanceof Error ? persistError.message : 'Metadata dokumen tidak dapat disimpan.';
+        const cleanupMessage = cleanupError instanceof Error ? cleanupError.message : 'File sementara tidak dapat dibersihkan.';
+        throw new Error(`${persistMessage} ${cleanupMessage}`);
+      }
+      throw persistError;
+    }
+  };
   const upload = async (event: ChangeEvent<HTMLInputElement>, type: DocumentType): Promise<void> => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -22,18 +41,23 @@ export function ShipmentDetail({ shipment, user, onBack, onContinue, onEdit, onC
     if (fileError) { notify(fileError); return; }
     const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
     const version = Math.max(0, ...shipment.documents.filter((document) => document.type === type).map((document) => document.version ?? 0)) + 1;
-    const doc: Document = { id: `doc-${Date.now()}`, type, fileName: file.name, extension, size: file.size, mimeType: file.type, uploadedBy: user.name, uploadedAt: new Date().toISOString(), version };
+    const doc: Document = { id: `doc-${crypto.randomUUID()}`, type, fileName: file.name, extension, size: file.size, mimeType: file.type, uploadedBy: user.name, uploadedAt: new Date().toISOString(), version };
     try {
-      await repository.addDocument(shipment.id, doc);
+      await storeDocument(file, doc);
+    } catch (reason) {
+      notify(reason instanceof Error ? reason.message : 'Dokumen tidak dapat disimpan ke Storage.');
+      return;
+    }
+    try {
       if (type === 'BAST_BLANK') await repository.changeStatus(shipment.id, 'Menunggu BAST TTD', user.name, `BAST kosong diunggah oleh ${user.name}`);
       if (type === 'BAST_SIGNED') await repository.changeStatus(shipment.id, 'Verifikasi Admin', user.name, 'BAST TTD diunggah oleh Surveyor');
-      onChange();
-      notify(FILE_STORAGE_ENABLED
-        ? type === 'BAST_BLANK' ? 'BAST Kosong berhasil diunggah.' : 'Dokumen berhasil diunggah.'
-        : 'Informasi dokumen dicatat, tetapi isi file belum tersimpan karena penyimpanan file belum terhubung.');
     } catch (reason) {
-      notify(reason instanceof Error ? reason.message : 'Dokumen tidak dapat disimpan ke Firestore.');
+      onChange();
+      notify(`Dokumen sudah diunggah, tetapi status shipment tidak berubah: ${reason instanceof Error ? reason.message : 'gagal memperbarui status.'}`);
+      return;
     }
+    onChange();
+    notify(type === 'BAST_BLANK' ? 'BAST Kosong berhasil diunggah.' : 'Dokumen berhasil diunggah.');
   };
   const sendBastManually = async (): Promise<void> => {
     if (!window.confirm('BAST kosong tidak diunggah dan dikirim manual ke surveyor. Lanjutkan?')) return;
@@ -61,15 +85,22 @@ export function ShipmentDetail({ shipment, user, onBack, onContinue, onEdit, onC
     if (!file) return;
     const fileError = getDocumentFileError(file);
     if (fileError) { notify(fileError); return; }
-    const doc: Document = { id: `doc-${Date.now()}`, type: 'COA', fileName: file.name, extension: file.name.split('.').pop()?.toLowerCase() ?? '', size: file.size, mimeType: file.type, uploadedBy: user.name, uploadedAt: new Date().toISOString(), version: 1 };
+    const doc: Document = { id: `doc-${crypto.randomUUID()}`, type: 'COA', fileName: file.name, extension: file.name.split('.').pop()?.toLowerCase() ?? '', size: file.size, mimeType: file.type, uploadedBy: user.name, uploadedAt: new Date().toISOString(), version: Math.max(0, ...shipment.documents.filter((document) => document.type === 'COA').map((document) => document.version ?? 0)) + 1 };
     try {
-      await repository.addDocument(shipment.id, doc);
-      await repository.changeStatus(shipment.id, 'Complete', user.name, 'COA diunggah, shipment Complete');
-      onChange();
-      notify(FILE_STORAGE_ENABLED ? 'COA tersimpan. Shipment Complete.' : 'Informasi dokumen dicatat, tetapi isi file belum tersimpan karena penyimpanan file belum terhubung.');
+      await storeDocument(file, doc);
     } catch (reason) {
-      notify(reason instanceof Error ? reason.message : 'COA tidak dapat disimpan.');
+      notify(reason instanceof Error ? reason.message : 'COA tidak dapat disimpan ke Storage.');
+      return;
     }
+    try {
+      await repository.changeStatus(shipment.id, 'Complete', user.name, 'COA diunggah, shipment Complete');
+    } catch (reason) {
+      onChange();
+      notify(`COA sudah diunggah, tetapi status Complete tidak tersimpan: ${reason instanceof Error ? reason.message : 'gagal memperbarui status.'}`);
+      return;
+    }
+    onChange();
+    notify('COA tersimpan. Shipment Complete.');
   };
   const subLotsUnavailable = shipment.status === 'Status tidak tersedia' && shipment.subLots.length === 0;
   const cargoVariance = getCargoVariance(shipment.cargoLoadingPortKg, shipment.cargoDischargePortKg);
@@ -128,7 +159,7 @@ export function ShipmentDetail({ shipment, user, onBack, onContinue, onEdit, onC
       </section>
     </div>
     <section className="panel">
-      <div className="panel-heading"><div><h2>Dokumen</h2><p>Dokumen tercatat untuk shipment ini.{FILE_STORAGE_ENABLED ? '' : ' Penyimpanan file belum terhubung; hanya informasi file yang dicatat dan isi file tidak tersimpan.'}</p></div></div>
+      <div className="panel-heading"><div><h2>Dokumen</h2><p>Dokumen tersimpan dapat dibuka oleh Surveyor pemilik dan Admin. PDF terbuka di viewer browser untuk diunduh atau dicetak.</p></div></div>
       <div className="document-list">
         {shipment.documents.map((doc) => <DocumentRow key={doc.id} doc={doc} />)}
         {shipment.documents.length === 0 && <p className="muted">Belum ada dokumen.</p>}
@@ -183,8 +214,7 @@ export function SubLotTable({ lots }: { lots: SubLot[] }) {
     <tfoot><tr><th>Total</th><th>{formatMT(total)}</th><th colSpan={SHOW_ACTUAL_SAMPLE ? 3 : 2} /></tr></tfoot>
   </table></div>;
 }
-export function DocumentRow({ doc, onDownload }: { doc: Document; onDownload?: () => void }) {
-  const downloadNotice = 'Unduh aktif setelah penyimpanan file tersambung (tahap berikutnya)';
+export function DocumentRow({ doc }: { doc: Document }) {
   const labels: Record<DocumentType, string> = {
     LP_PROVISIONAL: 'LP Provisional Report',
     DP_PROVISIONAL: 'DP Provisional Report',
@@ -207,14 +237,6 @@ export function DocumentRow({ doc, onDownload }: { doc: Document; onDownload?: (
       <b>{labels[doc.type]}</b>
       <span>{doc.driveUrl ? <a href={doc.driveUrl} target="_blank" rel="noopener noreferrer">{doc.fileName}</a> : doc.fileName}{metadata.length > 0 ? ` · ${metadata.join(' · ')}` : ''}</span>
     </div>
-    {!doc.driveUrl && <button
-      type="button"
-      className={FILE_STORAGE_ENABLED ? undefined : 'download-disabled'}
-      disabled={!FILE_STORAGE_ENABLED}
-      aria-disabled={!FILE_STORAGE_ENABLED}
-      title={FILE_STORAGE_ENABLED ? undefined : downloadNotice}
-      aria-label={FILE_STORAGE_ENABLED ? 'Download' : downloadNotice}
-      onClick={FILE_STORAGE_ENABLED ? onDownload : undefined}
-    ><Download size={16} /></button>}
+    {!doc.driveUrl && <DocumentAccessButton document={doc} />}
   </div>;
 }

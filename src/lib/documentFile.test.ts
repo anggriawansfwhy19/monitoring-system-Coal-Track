@@ -11,4 +11,8 @@ describe('document file validation', () => {
     expect(getDocumentFileError({ name: 'document.exe', size: 12 })).toBe('Format file harus PDF, DOC, atau DOCX.');
     expect(getDocumentFileError({ name: 'document.pdf', size: MAX_FILE_SIZE + 1 })).toBe('Ukuran file maksimal 10 MB.');
   });
+
+  it('rejects empty documents', () => {
+    expect(getDocumentFileError({ name: 'empty.pdf', size: 0 })).toBe('File tidak boleh kosong.');
+  });
 });

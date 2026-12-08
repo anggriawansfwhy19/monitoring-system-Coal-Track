@@ -25,7 +25,7 @@ describe('imported shipment detail', () => {
     expect(markup).toContain('<span>File No</span><b>(belum ada)</b>');
     expect(markup).toContain('Status tidak tersedia');
     expect(markup).toContain('Data Sub Lot tidak tersedia.');
-    expect(markup).toContain('Dokumen tercatat untuk shipment ini. Penyimpanan file belum terhubung; hanya informasi file yang dicatat dan isi file tidak tersimpan.');
+    expect(markup).toContain('Dokumen tersimpan dapat dibuka oleh Surveyor pemilik dan Admin.');
     expect(markup).not.toContain('4000');
     expect(markup).not.toContain('cargo-variance-badge');
   });
@@ -70,7 +70,7 @@ describe('imported shipment detail', () => {
   it('opens workbook document links and omits unavailable metadata', () => {
     const document = shipments.flatMap((shipment) => shipment.documents).find((item) => item.driveUrl);
     expect(document).toBeDefined();
-    const markup = renderToStaticMarkup(<DocumentRow doc={document!} onDownload={() => undefined} />);
+    const markup = renderToStaticMarkup(<DocumentRow doc={document!} />);
 
     expect(markup).toContain(`href="${document?.driveUrl}"`);
     expect(markup).toContain('class="file-icon" href=');

@@ -1,0 +1,37 @@
+.document-access {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.document-access-button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.document-access-button:disabled {
+  color: #9AA5AE;
+  cursor: not-allowed;
+  opacity: .65;
+}
+
+.document-access.compact .document-access-button {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px;
+}
+
+.document-access-error {
+  max-width: 260px;
+  color: var(--danger);
+  font-size: 11px;
+  white-space: normal !important;
+}

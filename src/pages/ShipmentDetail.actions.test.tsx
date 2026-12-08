@@ -15,6 +15,12 @@ vi.mock('@/services/repository', () => ({
   },
 }));
 
+vi.mock('@/services/documentStorage', () => ({
+  deleteUploadedShipmentDocuments: vi.fn(),
+  uploadShipmentDocument: vi.fn(async (_file: File, ownerUid: string, shipmentId: string, documentId: string) =>
+    `shipments/${ownerUid}/${shipmentId}/${documentId}`),
+}));
+
 const admin: User = { id: 'admin', name: 'Admin Operasional', role: 'admin' };
 
 function shipment(status: Shipment['status'] = 'Menunggu BAST Kosong'): Shipment {
@@ -36,6 +42,7 @@ function shipment(status: Shipment['status'] = 'Menunggu BAST Kosong'): Shipment
     remarks: '',
     revisionNote: '',
     createdBy: 'Surveyor',
+    createdByUid: 'surveyor-uid',
     createdAt: '2026-11-25T08:00',
     updatedAt: '2026-11-25T08:00',
     documents: [
@@ -89,24 +96,16 @@ afterEach(() => {
 });
 
 describe('admin BAST Kosong actions', () => {
-  it('disables local-file downloads and does not invoke a download handler', () => {
-    const notify = vi.fn();
-    const onDownload = vi.fn(() => notify('Download placeholder'));
+  it('disables downloads when only legacy document metadata exists', () => {
     act(() => root.render(<DocumentRow
       doc={{ id: 'local-doc', type: 'BAST_SIGNED', fileName: 'signed.pdf', extension: 'pdf' }}
-      onDownload={onDownload}
     />));
 
     const button = container.querySelector<HTMLButtonElement>('.document-row button');
     if (!button) throw new Error('Expected the document download control');
-    const explanation = 'Unduh aktif setelah penyimpanan file tersambung (tahap berikutnya)';
     expect(button.disabled).toBe(true);
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(button.title).toBe(explanation);
-    expect(button.getAttribute('aria-label')).toBe(explanation);
-    act(() => button.click());
-    expect(onDownload).not.toHaveBeenCalled();
-    expect(notify).not.toHaveBeenCalled();
+    expect(button.title).toBe('File fisik belum tersimpan');
+    expect(button.getAttribute('aria-label')).toContain('belum tersimpan');
   });
 
   it('shows both actions only to admins in eligible statuses', () => {
@@ -130,7 +129,7 @@ describe('admin BAST Kosong actions', () => {
     const input = container.querySelector<HTMLInputElement>('.bast-preparation-panel input[type="file"]');
     if (!input) throw new Error('Expected the BAST Kosong upload control');
     expect(input.accept).toBe('.pdf,.doc,.docx');
-    expect(container.textContent).toContain('bast-v2.pdf · isi file belum tersimpan');
+    expect(container.textContent).toContain('bast-v2.pdf · siap disimpan');
     const file = new File(['pdf'], 'bast-v3.pdf', { type: 'application/pdf' });
     Object.defineProperty(input, 'files', { configurable: true, value: [file] });
     await act(async () => {
@@ -143,6 +142,7 @@ describe('admin BAST Kosong actions', () => {
       fileName: 'bast-v3.pdf',
       version: 3,
       uploadedBy: admin.name,
+      storagePath: expect.stringMatching(/^shipments\/surveyor-uid\/shipment-1\/doc-/),
     }));
     expect(repository.changeStatus).toHaveBeenCalledWith(
       'shipment-1',
@@ -150,7 +150,7 @@ describe('admin BAST Kosong actions', () => {
       admin.name,
       `BAST kosong diunggah oleh ${admin.name}`,
     );
-    expect(notify).toHaveBeenCalledWith('Informasi dokumen dicatat, tetapi isi file belum tersimpan karena penyimpanan file belum terhubung.');
+    expect(notify).toHaveBeenCalledWith('BAST Kosong berhasil diunggah.');
   });
 
   it('rejects unsupported extensions and files larger than 10 MB', () => {

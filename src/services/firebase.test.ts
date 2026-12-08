@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const firebaseMocks = vi.hoisted(() => ({
   connectAuthEmulator: vi.fn(),
   connectFirestoreEmulator: vi.fn(),
+  connectStorageEmulator: vi.fn(),
   getApp: vi.fn(() => ({})),
   getApps: vi.fn(() => []),
   getAuth: vi.fn(() => ({})),
   getFirestore: vi.fn(() => ({})),
+  getStorage: vi.fn(() => ({})),
   initializeApp: vi.fn(() => ({})),
 }));
 
@@ -24,6 +26,11 @@ vi.mock('firebase/auth', () => ({
 vi.mock('firebase/firestore', () => ({
   connectFirestoreEmulator: firebaseMocks.connectFirestoreEmulator,
   getFirestore: firebaseMocks.getFirestore,
+}));
+
+vi.mock('firebase/storage', () => ({
+  connectStorageEmulator: firebaseMocks.connectStorageEmulator,
+  getStorage: firebaseMocks.getStorage,
 }));
 
 describe('Firebase emulator configuration', () => {
@@ -49,6 +56,7 @@ describe('Firebase emulator configuration', () => {
     expect(useFirebaseEmulators).toBe(false);
     expect(firebaseMocks.connectAuthEmulator).not.toHaveBeenCalled();
     expect(firebaseMocks.connectFirestoreEmulator).not.toHaveBeenCalled();
+    expect(firebaseMocks.connectStorageEmulator).not.toHaveBeenCalled();
   });
 
   it('connects development builds to emulators only when enabled', async () => {
@@ -67,6 +75,11 @@ describe('Firebase emulator configuration', () => {
       expect.anything(),
       '127.0.0.1',
       8080,
+    );
+    expect(firebaseMocks.connectStorageEmulator).toHaveBeenCalledWith(
+      expect.anything(),
+      '127.0.0.1',
+      9199,
     );
   });
 });
