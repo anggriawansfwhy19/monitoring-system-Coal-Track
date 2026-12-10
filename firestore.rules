@@ -16,6 +16,9 @@ service cloud.firestore {
     //   nested arrays have list-size caps. createdByUid/createdAt/id are immutable
     //   for Surveyors. Admins read all; Surveyors read only their own.
     // - shipmentMetadata/seed-v1: version and Firestore timestamp marking one-time seed import.
+    // - shipmentFiles/{fileId}: private upload metadata and state for one document.
+    // - shipmentFiles/{fileId}/chunks/{chunkId}: base64 file data in chunks
+    //   no larger than 512 KiB before encoding; access follows the parent shipment.
 
     function signedIn() {
       return request.auth != null;
@@ -157,6 +160,78 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/userDirectory/$(request.auth.uid)).data.uid == request.auth.uid
         && get(/databases/$(database)/documents/userDirectory/$(request.auth.uid)).data.role == 'surveyor'
         && get(/databases/$(database)/documents/userDirectory/$(request.auth.uid)).data.isActive == true;
+    }
+
+    function isValidShipmentFile(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'shipmentId', 'documentId', 'fileName', 'contentType',
+          'size', 'chunkCount', 'state', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'shipmentId', 'documentId', 'fileName', 'contentType',
+          'size', 'chunkCount', 'state', 'createdAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128
+        && data.shipmentId is string && data.shipmentId.size() > 0 && data.shipmentId.size() <= 128
+        && data.documentId is string && data.documentId.size() > 0 && data.documentId.size() <= 128
+        && data.fileName is string && data.fileName.size() > 0 && data.fileName.size() <= 255
+        && data.contentType in [
+          'application/pdf',
+          'application/msword',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        ]
+        && data.size is int && data.size > 0 && data.size <= 10 * 1024 * 1024
+        && data.chunkCount is int && data.chunkCount > 0 && data.chunkCount <= 20
+        && data.state in ['uploading', 'ready', 'deleting']
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function canAccessShipmentFile(data) {
+      let shipmentPath = /databases/$(database)/documents/shipments/$(data.shipmentId);
+      return signedIn()
+        && exists(shipmentPath)
+        && get(shipmentPath).data.createdByUid == data.ownerUid
+        && (
+          isAdmin()
+          || (isSurveyor() && request.auth.uid == data.ownerUid)
+        );
+    }
+
+    function isValidShipmentFileChunk(data, fileData, chunkId) {
+      return data.keys().hasAll(['index', 'payload'])
+        && data.keys().hasOnly(['index', 'payload'])
+        && data.index is int
+        && data.index >= 0
+        && data.index < fileData.chunkCount
+        && (
+          (chunkId == 'chunk-00' && data.index == 0)
+          || (chunkId == 'chunk-01' && data.index == 1)
+          || (chunkId == 'chunk-02' && data.index == 2)
+          || (chunkId == 'chunk-03' && data.index == 3)
+          || (chunkId == 'chunk-04' && data.index == 4)
+          || (chunkId == 'chunk-05' && data.index == 5)
+          || (chunkId == 'chunk-06' && data.index == 6)
+          || (chunkId == 'chunk-07' && data.index == 7)
+          || (chunkId == 'chunk-08' && data.index == 8)
+          || (chunkId == 'chunk-09' && data.index == 9)
+          || (chunkId == 'chunk-10' && data.index == 10)
+          || (chunkId == 'chunk-11' && data.index == 11)
+          || (chunkId == 'chunk-12' && data.index == 12)
+          || (chunkId == 'chunk-13' && data.index == 13)
+          || (chunkId == 'chunk-14' && data.index == 14)
+          || (chunkId == 'chunk-15' && data.index == 15)
+          || (chunkId == 'chunk-16' && data.index == 16)
+          || (chunkId == 'chunk-17' && data.index == 17)
+          || (chunkId == 'chunk-18' && data.index == 18)
+          || (chunkId == 'chunk-19' && data.index == 19)
+        )
+        && data.payload is string
+        && data.payload.size() > 0
+        && data.payload.size() <= 699052;
+    }
+
+    function isValidShipmentFileChunkId(chunkId) {
+      return chunkId.matches('^chunk-(0[0-9]|1[0-9])$');
     }
 
     function isValidShipmentKeys(data) {
@@ -412,6 +487,43 @@ service cloud.firestore {
         && request.resource.data.version == 1
         && request.resource.data.initializedAt is timestamp;
       allow delete: if false;
+    }
+
+    match /shipmentFiles/{fileId} {
+      allow get: if isValidShipmentFile(resource.data)
+        && resource.data.state in ['ready', 'deleting']
+        && canAccessShipmentFile(resource.data);
+      allow list: if false;
+      allow create: if isValidShipmentFile(request.resource.data)
+        && request.resource.data.state == 'uploading'
+        && canAccessShipmentFile(request.resource.data);
+      allow update: if isValidShipmentFile(request.resource.data)
+        && canAccessShipmentFile(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state'])
+        && (
+          (resource.data.state == 'uploading' && request.resource.data.state in ['ready', 'deleting'])
+          || (resource.data.state == 'ready' && request.resource.data.state == 'deleting')
+          || (resource.data.state == 'deleting' && request.resource.data.state == 'deleting')
+        );
+      allow delete: if false;
+
+      match /chunks/{chunkId} {
+        function parentFile() {
+          return get(/databases/$(database)/documents/shipmentFiles/$(fileId)).data;
+        }
+
+        allow get: if parentFile().state in ['ready', 'deleting']
+          && isValidShipmentFileChunkId(chunkId)
+          && canAccessShipmentFile(parentFile());
+        allow list: if false;
+        allow create: if parentFile().state == 'uploading'
+          && isValidShipmentFileChunk(request.resource.data, parentFile(), chunkId)
+          && canAccessShipmentFile(parentFile());
+        allow update: if false;
+        allow delete: if parentFile().state in ['uploading', 'ready', 'deleting']
+          && isValidShipmentFileChunk(resource.data, parentFile(), chunkId)
+          && canAccessShipmentFile(parentFile());
+      }
     }
 
     match /{document=**} {

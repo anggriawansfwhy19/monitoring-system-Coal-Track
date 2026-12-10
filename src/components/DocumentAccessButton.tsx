@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Download } from 'lucide-react';
 import type { Document } from '@/types';
-import { getShipmentDocumentDownloadUrl } from '@/services/documentStorage';
+import { getShipmentDocumentBlob } from '@/services/documentStorage';
 import './DocumentAccessButton.css';
 
 export function DocumentAccessButton({ document, children, compact = false }: {
@@ -25,8 +25,12 @@ export function DocumentAccessButton({ document, children, compact = false }: {
     viewer.document.title = 'Menyiapkan dokumen';
     setBusy(true);
     setError('');
-    void getShipmentDocumentDownloadUrl(document.storagePath)
-      .then((url) => viewer.location.replace(url))
+    void getShipmentDocumentBlob(document.storagePath)
+      .then((blob) => {
+        const url = URL.createObjectURL(blob);
+        viewer.addEventListener('pagehide', () => URL.revokeObjectURL(url), { once: true });
+        viewer.location.replace(url);
+      })
       .catch((reason: unknown) => {
         viewer.close();
         setError(reason instanceof Error ? reason.message : 'Dokumen tidak dapat dibuka.');

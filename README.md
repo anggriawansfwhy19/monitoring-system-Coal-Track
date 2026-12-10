@@ -4,14 +4,14 @@ Antarmuka untuk pelaporan dan monitoring shipment coal. Data awal berisi 387 bar
 
 ## Menjalankan aplikasi lokal
 
-Untuk mencoba autentikasi dan profil tanpa mengirim permintaan ke project Firebase produksi, pasang Java 21 atau lebih baru, lalu jalankan emulator Auth dan Firestore dengan project demo:
+Untuk mencoba autentikasi, profil, dan upload dokumen tanpa mengirim permintaan ke project Firebase produksi, pasang Java 21 atau lebih baru, lalu jalankan emulator Auth dan Firestore dengan project demo:
 
 ```bash
 Copy-Item .env.emulator.example .env.development.local
 npm run emulators
 ```
 
-Perintah `npm run emulators` hanya menjalankan emulator Authentication dan Firestore; frontend tidak memanggil Cloud Functions. Jalankan di terminal pertama dan biarkan tetap aktif. Pastikan `java -version` berhasil; jika baru memasang JDK, buka terminal baru. Di terminal kedua:
+Perintah `npm run emulators` menjalankan emulator Authentication dan Firestore; frontend tidak memanggil Cloud Functions atau Firebase Storage. Jalankan di terminal pertama dan biarkan tetap aktif. Pastikan `java -version` berhasil; jika baru memasang JDK, buka terminal baru. Di terminal kedua:
 
 ```bash
 npm run dev
@@ -32,7 +32,7 @@ Gunakan email dan password Admin yang dibuat di Emulator UI untuk login. Pendaft
 
 ## Firebase Authentication dan Firestore
 
-1. Buat satu project Firebase, aktifkan **Authentication > Email/Password**, buat database Cloud Firestore, dan daftarkan aplikasi Web. Alur autentikasi dan profil aplikasi memakai Firebase Client SDK dan tidak memerlukan Cloud Functions atau paket Blaze.
+1. Buat satu project Firebase, aktifkan **Authentication > Email/Password**, buat database Cloud Firestore, dan daftarkan aplikasi Web. Auth, Firestore, dan upload dokumen memakai layanan gratis Firebase selama penggunaan berada dalam kuota Spark. Aplikasi sengaja tidak memakai Firebase Storage karena akses bucket mewajibkan paket Blaze sejak 3 Februari 2026.
 2. Salin `.firebaserc.example` menjadi `.firebaserc`, lalu isi project ID yang benar. Isi `.env` dari `.env.example` dengan Firebase Web config; `VITE_USE_FIREBASE_EMULATORS` harus `false` untuk project Firebase sebenarnya.
 3. Admin yang diizinkan hanya:
    - UID `CwDMcx2guUQ5JCAYEYZe4u6Qba92`, email `andi.p@sucofindo.co.id`, nama `ANDI PRASETIO`, NPP `JP07327`
@@ -60,7 +60,7 @@ Impor repository ini di Vercel dengan root directory repository, framework prese
 Tambahkan domain production Vercel ke **Firebase Authentication > Settings > Authorized domains**, lalu redeploy frontend setelah mengubah environment variables. Jangan arahkan frontend production ke `127.0.0.1` atau mengaktifkan emulator.
 Koneksi emulator hanya diaktifkan pada build development; build production selalu memakai Firebase cloud meskipun flag emulator terisi keliru.
 
-Vercel hanya menjalankan frontend. Firebase Authentication dan Firestore menyediakan layanan backend; seluruh alur aplikasi tidak memerlukan Cloud Functions atau paket Blaze. Deploy Firestore Rules secara terpisah mengikuti langkah di atas. Emulator hanya diperlukan untuk development lokal dan tidak perlu dijalankan 24/7. Akun emulator juga terpisah dari akun project Firebase production.
+Vercel hanya menjalankan frontend. Firebase Authentication dan Firestore menyediakan layanan backend. Dokumen memakai Firestore, tidak membutuhkan bucket Storage maupun Cloud Functions. Firestore Rules perlu dideploy mengikuti langkah di atas. Emulator hanya diperlukan untuk development lokal dan tidak perlu dijalankan 24/7. Akun emulator juga terpisah dari akun project Firebase production.
 
 Pastikan Email/Password, domain production, dan Firestore Rules sudah dikonfigurasi sebelum membuka pendaftaran production.
 
@@ -72,17 +72,15 @@ Pendaftaran Surveyor terbuka untuk umum dan tidak membuktikan bahwa pendaftar ad
 
 Repository aplikasi membaca dan menulis dokumen di koleksi `shipments` Firestore; pembaruan disubscribe secara realtime. Surveyor hanya mendapat dokumen dengan `createdByUid` yang sama dengan UID Auth-nya, sedangkan Admin dapat melihat semua shipment. Arsip, perubahan, dokumen metadata, dan timeline tetap berada dalam dokumen shipment yang sama. Pada login pertama Admin, seed 387 baris diimpor satu kali dengan marker Firestore; data seed yang sudah ada tidak ditimpa. Saat Surveyor login, data lokal non-seed miliknya dimigrasikan ke Firestore bila dokumen cloud belum ada. Setelah migrasi, Firestore menjadi sumber utama dan progress tersedia lintas browser/perangkat.
 
-Rules memvalidasi skema dan ukuran field tingkat atas, batas panjang list, pemilik, status dasar, dan transisi status Surveyor. Dokumen `users` yang berisi email hanya dapat dibaca oleh pemilik. Rules ini adalah prototipe yang perlu ditinjau dan diuji di Firebase Emulator sebelum dipakai luas. Perubahan file yang diunggah tetap hanya menyimpan metadata—isi file tidak tersimpan karena Firebase Storage belum diintegrasikan.
+Rules memvalidasi skema dan ukuran field tingkat atas, batas panjang list, pemilik, status dasar, dan transisi status Surveyor. Dokumen `users` yang berisi email hanya dapat dibaca oleh pemilik. Isi dokumen disimpan sebagai potongan terpisah di Firestore; aturan file membatasi akses ke Surveyor pemilik dan Admin. Rules ini perlu ditinjau dan diuji di Firebase Emulator sebelum dipakai luas.
 
 ## Kesiapan produksi
 
-Aplikasi belum sepenuhnya siap untuk peluncuran operasional: aturan Firestore harus dideploy dan diuji pada project yang benar, aturan akses perlu ditinjau, serta unggahan belum menyimpan isi file. Perubahan shipment dan progress login berikutnya disimpan di Firestore, tetapi data lama di perangkat hanya dapat dimigrasikan saat akun terkait login di browser yang menyimpan data itu.
+Aplikasi belum sepenuhnya siap untuk peluncuran operasional: Firestore Rules harus dideploy dan diuji pada project yang benar, dan aturan akses perlu ditinjau. Perubahan shipment dan progress login berikutnya disimpan di Firestore, tetapi data lama di perangkat hanya dapat dimigrasikan saat akun terkait login di browser yang menyimpan data itu.
 
 ## Penyimpanan dokumen
 
-`FILE_STORAGE_ENABLED` di `src/config/app.ts` bernilai `false`. Upload mencatat metadata saja (nama, ukuran, tanggal, dan versi); isi file tidak disimpan dan dokumen tanpa tautan Drive tidak dapat diunduh. Dokumen impor yang memiliki `driveUrl` tetap membuka tautan Drive.
-
-Tahap berikutnya memerlukan integrasi penyimpanan file untuk menerima isi upload, menyimpan kunci atau URL file beserta metadata, menerbitkan akses unduhan yang terotorisasi, dan menghubungkan hasil penyimpanan itu dengan dokumen shipment. Setelah alur tersebut tersedia, flag dapat diaktifkan.
+Upload menerima PDF, DOC, dan DOCX hingga 10 MiB per file. Isi dokumen dipecah menjadi potongan 512 KiB di subkoleksi Firestore dengan metadata pemilik; Rules menolak akses pengguna lain. Ini menghindari paket Blaze/Firebase Storage dan tidak menambahkan layanan berbayar. Batas Spark Firestore tetap berlaku: 1 GiB data, 20.000 penulisan/hari, 50.000 pembacaan/hari, dan 10 GiB transfer keluar/bulan; data Base64 juga memakai ruang lebih besar daripada file asli. Jika kuota gratis habis, penulisan/pembacaan dapat gagal sampai kuota reset—jangan aktifkan billing bila targetnya benar-benar tanpa biaya. Dokumen yang sebelumnya memiliki path Firebase Storage perlu diunggah ulang agar tersimpan dalam format baru. Dokumen impor yang memiliki `driveUrl` tetap membuka tautan Drive.
 
 ## Pengujian
 
